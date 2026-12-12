@@ -28,6 +28,7 @@ let screenName = 'loading', beforeSettings = 'home', beforePause = 'hud';
 let world, film, filmTime = 0, menuTime = 0;
 let lastTime = performance.now(), accumulator = 0;
 const dialogueAudio = byId('dialogue-track');
+const introScore = byId('intro-score');
 let dialogueId = '';
 if (dialogueAudio) dialogueAudio.preload = 'auto';
 
@@ -37,6 +38,7 @@ function mix() {
     dialogueAudio.muted = !options.sound || !options.voice || options.volume === 0;
   }
   const speaking = dialogueAudio && !dialogueAudio.paused && !dialogueAudio.ended && !dialogueAudio.muted;
+  if (introScore) introScore.volume = options.sound ? (options.volume / 100) * (speaking ? .16 : .49) * Math.min(1, film?.elapsed || 0) : 0;
   sound.volume(speaking ? { ...options, volume: options.volume * .55 } : options);
 }
 if (dialogueAudio) for (const event of ['playing', 'pause', 'ended', 'error']) dialogueAudio.addEventListener(event, mix);
@@ -52,13 +54,25 @@ function startVoice(id) {
   stopVoice();
   if (!dialogueAudio || !id) return;
   dialogueId = id;
-  dialogueAudio.src = `voice/${id}.wav`;
+  dialogueAudio.src = id.startsWith('intro/') ? id : `voice/${id}.wav`;
   resumeVoice();
 }
 
 function resumeVoice() {
   if (!dialogueAudio || !dialogueId || dialogueAudio.ended || !options.sound || !options.voice || !options.volume) return;
   dialogueAudio.play().catch(mix);
+}
+
+function resumeScore() {
+  if (introScore && introScore.getAttribute('src') && !introScore.ended && options.sound) {
+    introScore.play().catch(() => {});
+  }
+}
+
+function stopScore() {
+  if (!introScore) return;
+  introScore.pause();
+  if (introScore.readyState > 0) introScore.currentTime = 0;
 }
 
 function save() {
@@ -101,6 +115,7 @@ function show(name) {
   for (const page of pages) byId(page).hidden = page !== name;
   if (name === 'home') {
     stopVoice();
+    stopScore();
     document.querySelector('[data-action="continue"]').hidden = file.checkpoint === null || file.checkpoint === 7;
     refreshSettings();
   }
@@ -113,47 +128,48 @@ function show(name) {
   }
   if (['pause', 'journal', 'settings'].includes(name)) {
     dialogueAudio?.pause();
+    introScore?.pause();
     sound.pause();
   } else if (name === 'finish') stopVoice();
 }
 
-const intro = [
-  { scene: 0, duration: 5.2, voice: '01-irma', who: 'Ирма',
-    line: 'Аврам, ответь. Почему хвостовой вагон ушёл под уклон?' },
-  { scene: 1, duration: 4.8, voice: '02-avram', who: 'Аврам · рация',
-    line: 'Ирма, сцепка срезана. Я в последнем вагоне.', cue: 'land' },
-  { scene: 2, duration: 5.2, voice: '03-irma', who: 'Ирма',
-    line: 'На рычаге пломба нашей бригады. Поставили только что.' },
-  { scene: 3, duration: 5, voice: '04-avram', who: 'Аврам · рация',
-    line: 'Впереди нет моста. Веди нас на ночную ветку.' },
-  { scene: 4, duration: 4, voice: '05-irma', who: 'Ирма',
-    line: 'Поняла. Сначала верну ваш вагон.', cue: 'grip' }
-];
+const originalIntro = window.zariOriginalIntro;
+const intro = [{ scene: -1, duration: .8 },
+  ...originalIntro.shots.map((shot, scene) => ({ ...shot, scene, duration: shot.voiceSeconds + 1.8 })),
+  { scene: originalIntro.shots.length, duration: 5.5 }];
 
 function startFilm(shots) {
-  film = { shots, shot: 0 };
+  film = { shots, shot: 0, elapsed: 0 };
   filmTime = 0;
+  stopVoice();
+  stopScore();
   show('cinema');
-  if (shots[0].cue) sound.cue(shots[0].cue);
-  startVoice(shots[0].voice);
+  if (introScore) {
+    if (introScore.getAttribute('src') !== originalIntro.music) introScore.src = originalIntro.music;
+    mix();
+    resumeScore();
+  }
 }
 
 function endFilm() {
   stopVoice();
+  stopScore();
   startAt(file.checkpoint ?? 0);
 }
 
 function frameFilm(dt) {
   filmTime += dt;
+  film.elapsed += dt;
   let shot = film.shots[film.shot];
   if (filmTime >= shot.duration) {
     filmTime -= shot.duration;
     shot = film.shots[++film.shot];
     if (!shot) return endFilm();
-    if (shot.cue) sound.cue(shot.cue);
-    startVoice(shot.voice);
+    startVoice(shot.audio);
   }
-  subtitle(shot.who, shot.line);
+  if (shot.line && filmTime <= shot.voiceSeconds + .25) subtitle(shot.who, shot.line);
+  else subtitle();
+  mix();
   window.zariCinema.draw(shot, filmTime, options.reduced);
 }
 
@@ -500,7 +516,7 @@ function act(action) {
       show('settings');
       break;
     case 'back': show(beforeSettings); break;
-    case 'resume': show(screenName === 'journal' ? 'hud' : beforePause); resumeVoice(); break;
+    case 'resume': show(screenName === 'journal' ? 'hud' : beforePause); resumeVoice(); if (screenName === 'cinema') resumeScore(); break;
     case 'retry': startAt(file.checkpoint); break;
     case 'menu': show('home'); break;
     case 'repeat':
@@ -614,7 +630,6 @@ function frame(now) {
     artwork.home(options.reduced ? 0 : menuTime);
   } else if (screenName === 'cinema') {
     frameFilm(Math.min(elapsed, .3));
-    sound.advance(dt, false);
   } else if (screenName === 'hud') {
     accumulator += dt;
     const delta = 1 / 120;

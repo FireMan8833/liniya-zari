@@ -7,7 +7,7 @@ const sound = railwaySound;
 const keys = new Set();
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
 const defaults = {
-  volume: 65, sound: true, subs: true,
+  volume: 65, sound: true, voice: true, subs: true,
   reduced: matchMedia('(prefers-reduced-motion: reduce)').matches
 };
 const file = { options: defaults, checkpoint: null };
@@ -27,6 +27,39 @@ const options = file.options;
 let screenName = 'loading', beforeSettings = 'home', beforePause = 'hud';
 let world, film, filmTime = 0, menuTime = 0;
 let lastTime = performance.now(), accumulator = 0;
+const dialogueAudio = byId('dialogue-track');
+let dialogueId = '';
+if (dialogueAudio) dialogueAudio.preload = 'auto';
+
+function mix() {
+  if (dialogueAudio) {
+    dialogueAudio.volume = options.sound && options.voice ? options.volume / 100 : 0;
+    dialogueAudio.muted = !options.sound || !options.voice || options.volume === 0;
+  }
+  const speaking = dialogueAudio && !dialogueAudio.paused && !dialogueAudio.ended && !dialogueAudio.muted;
+  sound.volume(speaking ? { ...options, volume: options.volume * .55 } : options);
+}
+if (dialogueAudio) for (const event of ['playing', 'pause', 'ended', 'error']) dialogueAudio.addEventListener(event, mix);
+
+function stopVoice() {
+  if (!dialogueAudio) return;
+  dialogueAudio.pause();
+  dialogueId = '';
+  mix();
+}
+
+function startVoice(id) {
+  stopVoice();
+  if (!dialogueAudio || !id) return;
+  dialogueId = id;
+  dialogueAudio.src = `voice/${id}.wav`;
+  resumeVoice();
+}
+
+function resumeVoice() {
+  if (!dialogueAudio || !dialogueId || dialogueAudio.ended || !options.sound || !options.voice || !options.volume) return;
+  dialogueAudio.play().catch(mix);
+}
 
 function save() {
   try {
@@ -43,11 +76,11 @@ function checkpoint(index) {
 }
 
 function refreshSettings() {
-  for (const key of ['sound', 'subs', 'reduced']) byId(key).checked = options[key];
+  for (const key of ['sound', 'voice', 'subs', 'reduced']) if (byId(key)) byId(key).checked = options[key];
   byId('volume').value = options.volume;
   byId('percent').textContent = options.volume + '%';
   document.querySelector('.sound').textContent = options.sound && options.volume ? 'Звук включён' : 'Звук выключен';
-  sound.volume(options);
+  mix();
 }
 
 function text(id, value) {
@@ -64,8 +97,10 @@ function show(name) {
   keys.clear();
   subtitle();
   screenName = name;
+  document.body.dataset.screen = name;
   for (const page of pages) byId(page).hidden = page !== name;
   if (name === 'home') {
+    stopVoice();
     document.querySelector('[data-action="continue"]').hidden = file.checkpoint === null || file.checkpoint === 7;
     refreshSettings();
   }
@@ -76,39 +111,36 @@ function show(name) {
     const first = byId(name).querySelector('button:not([hidden]), input');
     first?.focus({ preventScroll: true });
   }
-  if (name === 'pause' || name === 'journal') sound.pause();
+  if (['pause', 'journal', 'settings'].includes(name)) {
+    dialogueAudio?.pause();
+    sound.pause();
+  } else if (name === 'finish') stopVoice();
 }
 
 const intro = [
-  { image: 'horizon', duration: 4.6, from: [0, 30, 1620], to: [55, 145, 1460],
-    who: 'Ирма', line: 'На Хальде рассвет всегда у нас за спиной. Остановишься — сгоришь.' },
-  { image: 'menu', duration: 4.6, from: [450, 226, 780], to: [570, 251, 680],
-    who: 'Ирма', line: 'Орсо — мой город. У нас тридцать улиц и ни одной без колёс.', cue: 'whistle' },
-  { image: 'level', duration: 4.4, from: [0, 555, 604], to: [60, 597, 526],
-    who: 'Аврам · рация', line: 'Ирма, моё окно видишь? Я в последнем вагоне. Чай стынет.' },
-  { image: 'cutscene', duration: 3.5, from: [0, 0, 918], to: [164, 28, 786],
-    who: 'Ирма', line: 'Дед, погоди. Почему вы уходите вперёд?', cue: 'land' },
-  { image: 'level', duration: 4.5, from: [588, 337, 1030], to: [425, 320, 1200],
-    who: 'Аврам · рация', line: 'Сцепка лопнула! Нас катит под уклон. Доберись до тормоза!', cue: 'brake' }
+  { scene: 0, duration: 5.2, voice: '01-irma', who: 'Ирма',
+    line: 'Аврам, ответь. Почему хвостовой вагон ушёл под уклон?' },
+  { scene: 1, duration: 4.8, voice: '02-avram', who: 'Аврам · рация',
+    line: 'Ирма, сцепка срезана. Я в последнем вагоне.', cue: 'land' },
+  { scene: 2, duration: 5.2, voice: '03-irma', who: 'Ирма',
+    line: 'На рычаге пломба нашей бригады. Поставили только что.' },
+  { scene: 3, duration: 5, voice: '04-avram', who: 'Аврам · рация',
+    line: 'Впереди нет моста. Веди нас на ночную ветку.' },
+  { scene: 4, duration: 4, voice: '05-irma', who: 'Ирма',
+    line: 'Поняла. Сначала верну ваш вагон.', cue: 'grip' }
 ];
 
-const discovery = [
-  { image: 'cutscene', duration: 4, from: [0, 0, 1672], to: [246, 90, 1400],
-    who: 'Ирма', line: 'На тормозе свежая пломба. Сургуч ещё мягкий. Кто её поставил?' },
-  { image: 'horizon', duration: 4.2, from: [645, 167, 1270], to: [948, 233, 930],
-    who: 'Аврам · рация', line: 'Вижу основной путь… Мост разобран! Сцепляй вагон и беги к ночной стрелке.' }
-];
-
-function startFilm(shots, destination) {
-  film = { shots, destination, shot: 0 };
+function startFilm(shots) {
+  film = { shots, shot: 0 };
   filmTime = 0;
   show('cinema');
   if (shots[0].cue) sound.cue(shots[0].cue);
+  startVoice(shots[0].voice);
 }
 
 function endFilm() {
-  if (film.destination === 'home') show('home');
-  else startAt(file.checkpoint);
+  stopVoice();
+  startAt(file.checkpoint ?? 0);
 }
 
 function frameFilm(dt) {
@@ -119,9 +151,10 @@ function frameFilm(dt) {
     shot = film.shots[++film.shot];
     if (!shot) return endFilm();
     if (shot.cue) sound.cue(shot.cue);
+    startVoice(shot.voice);
   }
   subtitle(shot.who, shot.line);
-  artwork.film(shot, filmTime, options.reduced);
+  window.zariCinema.draw(shot, filmTime, options.reduced);
 }
 
 // The third roof moves with the runaway carriage. The last two are the service walkways.
@@ -142,6 +175,8 @@ const starts = [
 ];
 
 function startAt(index) {
+  stopVoice();
+  index = Number.isInteger(index) && starts[index] ? index : 0;
   const [x, floor] = starts[index];
   const gap = index >= 3 ? track.closedGap : track.brakeStart;
   track.roofs[2].x = track.hitch + gap;
@@ -151,7 +186,7 @@ function startAt(index) {
     camera: clamp(x - 400, 0, 3530),
     mode: index === 2 ? 'brake' : 'run',
     weight: 0, crossing: 0, miss: 0, braking: false, notice: '', noticeTime: 0,
-    death: 0, lineTime: 0
+    death: 0, lineTime: 0, landImpact: 0, airTime: 0, moveInput: 0, jumpIntent: false
   };
   show('hud');
   updateHUD();
@@ -163,10 +198,11 @@ function notice(message, duration = 2, kind = 'warn') {
   world.kind = kind;
 }
 
-function say(speaker, line, time) {
+function say(speaker, line, time, voiceId) {
   world.speaker = speaker;
   world.line = line;
   world.lineTime = time;
+  if (voiceId) startVoice(voiceId);
 }
 
 function failedBrake(message) {
@@ -209,7 +245,7 @@ function brakeStep(dt) {
       checkpoint(3);
       sound.cue('lock');
       notice('Сцепка держит! Беги вправо к башне.', 2.1, 'good');
-      say('Аврам · рация', 'Я снова с вами. Успей перевести путь, Ирма!', 3.2);
+      say('Аврам · рация', 'Сцепка держит. Переводи стрелку, Ирма!', 4.5, '06-avram');
     }
   }
   track.roofs[2].x = track.hitch + w.gap;
@@ -264,7 +300,7 @@ function weightStep(w, dt) {
     w.x = track.rope;
     w.mode = 'crossing';
     sound.cue('lock');
-    say('Ирма', 'Ночной путь открыт! Дед, давай ход!', 2.75);
+    say('Ирма', 'Ночной путь открыт. Дед, давай ход!', 4, '07-irma');
   }
 }
 
@@ -272,7 +308,7 @@ function crossingStep(w, dt) {
   const previous = w.crossing;
   w.crossing += dt;
   if (previous < .7 && w.crossing >= .7) sound.cue('whistle');
-  if (previous < 3.5 && w.crossing >= 3.5) {
+  if (previous < 4.6 && w.crossing >= 4.6) {
     say('Аврам · рация', 'Весь Орсо на обходе. Смотри, я машу из последнего окна!', 3.8);
   }
   if (w.crossing >= 8.25) {
@@ -284,12 +320,15 @@ function crossingStep(w, dt) {
 function land(w, floor) {
   w.floor = floor;
   w.y = track.roofs[floor].y;
+  w.landImpact = Math.min(1, Math.max(.18, w.vy / 730));
+  w.airTime = 0;
   w.vy = 0;
   w.released = false;
   sound.cue('land');
   if (floor === 2 && file.checkpoint < 2) {
     checkpoint(2);
-    startFilm(discovery, 'brake');
+    startAt(2);
+    notice('Тормоз под ногами: держи ↓ или S и отпусти в светлой зоне.', 4.5, 'good');
     return;
   }
   const index = [0, 1, 3, 4, 5, 6][floor];
@@ -303,6 +342,8 @@ function land(w, floor) {
 function runStep(w, dt) {
   const direction = Number(keys.has('KeyD') || keys.has('ArrowRight')) -
                     Number(keys.has('KeyA') || keys.has('ArrowLeft'));
+  w.moveInput = direction;
+  w.jumpIntent = w.jumpBuffer > 0;
   if (file.checkpoint < 2) {
     w.gap = 154 + 22 * Math.sin(w.time * 1.22);
     track.roofs[2].x = track.hitch + w.gap;
@@ -360,6 +401,8 @@ function step(dt) {
   w.time += dt;
   w.noticeTime -= dt;
   w.lineTime -= dt;
+  w.landImpact = Math.max(0, w.landImpact - dt / .18);
+  w.airTime = w.floor < 0 ? w.airTime + dt : 0;
   switch (w.mode) {
     case 'run': runStep(w, dt); break;
     case 'brake':
@@ -445,10 +488,9 @@ function act(action) {
   switch (action) {
     case 'new':
       checkpoint(0);
-      startFilm(intro, 'hud');
+      startFilm(intro);
       break;
     case 'continue': startAt(file.checkpoint); break;
-    case 'watch': startFilm(intro, 'home'); break;
     case 'skip': endFilm(); break;
     case 'pause': pause(); break;
     case 'journal': openJournal(); break;
@@ -458,7 +500,7 @@ function act(action) {
       show('settings');
       break;
     case 'back': show(beforeSettings); break;
-    case 'resume': show(screenName === 'journal' ? 'hud' : beforePause); break;
+    case 'resume': show(screenName === 'journal' ? 'hud' : beforePause); resumeVoice(); break;
     case 'retry': startAt(file.checkpoint); break;
     case 'menu': show('home'); break;
     case 'repeat':
@@ -482,8 +524,8 @@ function syncOptions() {
   sound.cue('tick');
 }
 
-for (const key of ['sound', 'subs', 'reduced', 'volume']) {
-  byId(key).addEventListener('input', event => {
+for (const key of ['sound', 'voice', 'subs', 'reduced', 'volume']) {
+  byId(key)?.addEventListener('input', event => {
     const input = event.target;
     if (key === 'volume') {
       options.volume = Number(input.value);
@@ -563,14 +605,15 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function frame(now) {
-  const dt = clamp((now - lastTime) / 1000, 0, .08);
+  const elapsed = Math.max(0, (now - lastTime) / 1000);
+  const dt = Math.min(elapsed, .08);
   lastTime = now;
   if (screenName === 'home' || screenName === 'finish' ||
       (screenName === 'settings' && beforeSettings === 'home')) {
     menuTime += dt;
     artwork.home(options.reduced ? 0 : menuTime);
   } else if (screenName === 'cinema') {
-    frameFilm(dt);
+    frameFilm(Math.min(elapsed, .3));
     sound.advance(dt, false);
   } else if (screenName === 'hud') {
     accumulator += dt;
@@ -588,7 +631,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-artwork.ready.then(() => {
+Promise.all([artwork.ready, window.zariCinema?.ready]).then(() => {
   byId('loading').hidden = true;
   show('home');
   requestAnimationFrame(frame);

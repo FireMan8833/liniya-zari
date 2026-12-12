@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1626">
+  <link rel="icon" href="data:,">
+  <title>Линия Зари · Последнее окно</title>
+  <link rel="preload" as="image" href="art/menu.jpg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="sound.js"></script>
+  <script defer src="art.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <main id="stage" aria-label="Линия Зари. Глава I. Последнее окно">
+    <canvas width="1600" height="900" aria-hidden="true"></canvas>
+    <div id="loading" role="status">Загружаем Орсо…</div>
+    <section id="home" hidden aria-label="Главное меню">
+      <h1 class="sr">Линия Зари</h1>
+      <div class="chapter">Глава I <i></i> Последнее окно</div>
+      <nav class="choices" aria-label="Начать игру">
+        <button data-action="continue" hidden>Продолжить</button>
+        <button data-action="new">Новая игра</button>
+        <button data-action="watch">Смотреть заставку</button>
+        <button data-action="settings">Настройки</button>
+      </nav>
+      <div class="foot"><kbd>↑</kbd><kbd>↓</kbd> Выбор <kbd>Enter</kbd> Начать</div>
+      <button class="tool sound" data-action="mute"></button>
+    </section>
+
+    <section id="cinema" hidden aria-label="Заставка">
+      <button class="tool skip" data-action="skip">Пропустить <kbd>Enter</kbd></button>
+    </section>
+    <section id="hud" hidden aria-label="Уровень">
+      <div class="objective"><i></i><strong id="goal" aria-live="polite"></strong></div>
+      <div class="tools">
+        <button data-action="journal" class="tool">Журнал <kbd>Tab</kbd></button>
+        <button data-action="pause" class="tool">Пауза <kbd>Esc</kbd></button>
+      </div>
+      <div id="prompt" class="prompt" role="status"></div>
+    </section>
+    <div id="subtitle" aria-live="polite" hidden>
+      <span id="speaker"></span><span id="dialogue"></span>
+    </div>
+
+    <section class="shade" id="pause" hidden aria-label="Пауза">
+      <div class="panel">
+        <div class="label">Орсо · Последнее окно</div>
+        <h2>Пауза</h2>
+        <nav class="choices">
+          <button data-action="resume">Продолжить</button>
+          <button data-action="retry">К контрольной точке</button>
+          <button data-action="settings">Настройки</button>
+          <button data-action="menu">В главное меню</button>
+        </nav>
+      </div>
+    </section>
+    <section class="shade" id="settings" hidden aria-labelledby="settings-title">
+      <div class="panel">
+        <h2 id="settings-title">Настройки</h2>
+        <label>Громкость <input type="range" min="0" max="100" step="5" id="volume">
+          <output for="volume" id="percent"></output>
+        </label>
+        <label>Звук <input type="checkbox" id="sound"></label>
+        <label>Субтитры <input type="checkbox" id="subs"></label>
+        <label>Меньше движения и эффектов <input type="checkbox" id="reduced"></label>
+        <button class="back" data-action="back">Назад <kbd>Esc</kbd></button>
+      </div>
+    </section>
+    <section id="journal" hidden aria-labelledby="book-title">
+      <div class="book">
+        <h2 id="book-title">Путевой журнал</h2>
+        <div class="label">Маршрут Орсо</div>
+        <ol id="route">
+          <li>Догнать отцепившийся вагон</li>
+          <li>Затормозить и замкнуть сцепку</li>
+          <li>Перелететь к стрелочной башне</li>
+          <li>Опустить противовес</li>
+        </ol>
+        <p id="journalNote"></p>
+        <button class="back" data-action="resume">К игре <kbd>Tab</kbd></button>
+      </div>
+    </section>
+    <section id="finish" hidden aria-label="Конец главы">
+      <div class="panel">
+        <div class="label">Глава I пройдена</div>
+        <h2>Последнее окно</h2>
+        <p>Орсо прошёл по ночной ветке. На пломбе тормоза Ирма нашла клеймо своей бригады. Дата — завтрашняя.</p>
+        <nav class="choices">
+          <button data-action="repeat">Сыграть ещё раз</button>
+          <button data-action="menu">В главное меню</button>
+        </nav>
+      </div>
+    </section>
+    <div id="storageWarning" hidden role="status">Хранилище недоступно. Прогресс сохранится до закрытия страницы.</div>
+  </main>
+</body>
+</html>

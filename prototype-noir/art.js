@@ -845,7 +845,7 @@ const artwork = (() => {
     const scale = 410 / track.brakeStart;
     const zone = start + (track.brakeStart - track.brakeMax) * scale;
     const width = (track.brakeMax - track.brakeMin) * scale;
-    const pointer = start + (track.brakeStart - w.gap) * scale;
+    const pointer = start + Math.min(track.brakeStart, Math.max(0, track.brakeStart - w.gap)) * scale;
     rect(start - 16, 136, 442, 76, '#0b1524ef');
     rect(start, 178, 410, 13, '#5f5146');
     rect(zone, 176, width, 17, mint);
@@ -853,7 +853,7 @@ const artwork = (() => {
     g.fillStyle = mint;
     g.font = 'bold 16px Segoe UI, sans-serif';
     g.textAlign = 'center';
-    g.fillText('ОТПУСТИ', zone + width / 2, 165);
+    g.fillText(w.mustRelease ? 'ОТПУСТИ И ПОВТОРИ' : w.braking && w.gap <= track.brakeMax ? 'ОТПУСТИ' : 'ДЕРЖИ ↓', zone + width / 2, 165);
     line(pointer, 166, pointer, 201, '#fff1cc', 5);
     disc(pointer, 170, 7, '#fff1cc');
   }

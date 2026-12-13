@@ -64,10 +64,10 @@ window.zariCinema = (() => {
     g.save(); g.globalAlpha = alpha; g.textAlign = 'center'; g.textBaseline = 'middle';
     if (!reduced) softLight(W / 2, H / 2, 405, 141, '214,144,82', .15);
     g.fillStyle = '#fff1e0'; g.font = '700 77px Oswald, sans-serif'; g.shadowColor = '#fda55f70'; g.shadowBlur = 20;
-    g.fillText('ЛИНИЯ ЗАРИ', W / 2, H / 2 - 9); g.shadowBlur = 0;
+    g.fillText('ПОСЛЕДНЕЕ ОКНО', W / 2, H / 2 - 9); g.shadowBlur = 0;
     g.strokeStyle = '#bd926e'; g.lineWidth = 1; g.beginPath();
     g.moveTo(W/2-225,H/2+44);g.lineTo(W/2-14,H/2+44);g.moveTo(W/2+14,H/2+44);g.lineTo(W/2+225,H/2+44);g.stroke();
-    g.fillStyle='#ffcb9c';g.font='600 17px Golos Text, sans-serif';g.fillText('П Р О Л О Г',W/2,H/2+69);g.restore();
+    g.fillStyle='#ffcb9c';g.font='600 17px Golos Text, sans-serif';g.fillText('Г Л А В А   I',W/2,H/2+69);g.restore();
   }
 
   function draw(shot, t, reduced) {

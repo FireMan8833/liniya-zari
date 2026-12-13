@@ -2,7 +2,7 @@
 
 const byId = id => document.getElementById(id);
 const pages = ['home', 'settings', 'cinema', 'hud', 'pause', 'journal', 'finish'];
-const gameKey = 'liniya-zari.noir.v1';
+const gameKey = 'liniya-zari.noir.v2';
 const sound = railwaySound;
 const keys = new Set();
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
@@ -12,7 +12,11 @@ const defaults = {
 };
 const file = { options: defaults, checkpoint: null, done: [], seconds: 0 };
 try {
-  const saved = JSON.parse(localStorage.getItem(gameKey));
+  // Geometry is incompatible with v1. Only personal settings may cross
+  // versions, never a roof number, elapsed time or repaired machine.
+  const current = localStorage.getItem(gameKey);
+  const saved = current ? JSON.parse(current) :
+    { options: JSON.parse(localStorage.getItem('liniya-zari.noir.v1'))?.options };
   if (Number.isInteger(saved?.checkpoint) && saved.checkpoint >= 0 && saved.checkpoint <= 700) {
     file.checkpoint = saved.checkpoint;
     file.done = Array.isArray(saved.done) ? saved.done.filter(id=>typeof id==='string').slice(0,64) : [];
@@ -115,6 +119,7 @@ function show(name) {
   screenName = name;
   document.body.dataset.screen = name;
   for (const page of pages) byId(page).hidden = page !== name;
+  if (name !== 'hud') { delete document.body.dataset.exchange; delete document.body.dataset.speech; }
   if (name === 'home') {
     stopVoice();
     stopScore();
@@ -176,110 +181,113 @@ function frameFilm(dt) {
 }
 
 
-// Seven connected districts; geometry is local to each one. The final tower
-// and the coupling have fixed scenic anchors; other gaps follow the roof edges.
+// The night route: climbs, broken spans, optional upper paths and a descent
+// to the final switch. Each bay has one job, not a row of identical locks.
+// A tile is [length, roof height, clear gap]; shelves are one-way floors
+// [supporting tile, local x, width, rise]. Their numbering never enters saves.
 const districts = [
   {
-    name: 'Крыши Орсо', goal: 'Выйти на переднюю линию',
-    hint: 'Иди вправо. Подбери ключ у дежурного поста и открой два шлюза. Прыгать лучше за один шаг до края.',
-    tiles: [[970,454,76],[815,420,0],[890,420,94],[710,379,102],[805,462,28],[980,462,92],[660,396,80],[850,422,0],[990,422,88],[842,390,115],[790,466,0],[870,466]],
-    stations: [
-      [0,.67,'key','Ключ обходчицы','Ключ на поясе. Теперь можно открыть южный люк.'],
-      [2,.62,'lever','Южный люк','Шлюз открыт. На кожухе пустое место от пломбы.'],
+    name:'Крыши Орсо',goal:'Ответить Авраму',
+    hint:'У дежурного поста висит ключ. Сочетай шаг и прыжок. По узким балкам над вагонами можно добраться до записок.',
+    tiles:[[840,476,70],[495,405,56],[410,335,81],[601,415,80],[554,502,0],[735,502,55],[410,443,72],[462,371,60],[554,450,0],[565,450,73],[490,370,76],[599,313,78],[550,391,77],[610,490,0],[520,490]],
+    stations:[
+      [0,.72,'key','Ключ обходчицы','Разводной ключ Аврама. Гравировка: «Если замёрзло — не ломай».'],
+      [3,.65,'lever','Заклинивший люк','Крышка поднялась. Дальше можно идти поверх вагонов.'],
       [5,.42,'note','Окно № 40','На стекле пальцем выведено: «Дед, оставь свет. Я найду вагон».'],
-      [7,.56,'tune','Рация хвостового вагона','Есть связь! Аврам услышит меня даже на ночной линии.'],
-      [10,.62,'pattern','Вход в док','Дверь поддалась. Из щелей тянет ледяным ветром.']
+      [9,.61,'tune','Антенна хвоста','Частоту нашла. Аврам держит связь с последним вагоном.']
     ],
-    lines: [[0,'r_start','r_start2']], vents: [], lifts: [6]
+    shelves:[[4,156,380,107],[5,68,335,127],[5,445,95,101]],
+    lines:[],vents:[],lifts:[7],route:'На верхних мостках лежит письмо. Спустись с них клавишей ↓.'
   },
   {
-    name:'Ледяной док', goal:'Отогреть стрелку в доке',
-    hint:'В доке скользко. Отпусти движение перед краем. У пульта отогрей замки и верни питание подъёмникам.',
-    tiles:[[840,429,98],[704,384,100],[840,420,72],[565,415,80],[870,475,0],[930,475,99],[670,399,85],[875,439,38],[915,457,95],[750,423,97],[700,363,100],[980,443,0],[790,443]],
+    name:'Ледяной док',goal:'Отогреть стрелку в доке',
+    hint:'Балкон над ледяным доком выше основного пути. Прыгай на перила снизу. За обогревателем лёд перестаёт скользить.',
+    tiles:[[810,431,97],[430,354,80],[578,421,44],[420,497,62],[420,438,77],[506,370,66],[627,298,85],[527,417,85],[701,501,0],[617,501,85],[418,422,56],[587,380,78],[610,455,71],[390,393,78],[440,328,80],[615,451,0],[392,451]],
     stations:[
-      [1,.41,'heat','Обогреватель башмака','Лёд треснул. Надо пустить тепло по второму контуру.'],
-      [4,.72,'switch','Обходной контур','Питание есть. Вперёд, на подъёмник.'],
-      [7,.24,'note','График дежурств','Вахта в доке закончилась три дня назад. Новую почему-то не назначили.'],
-      [8,.56,'heat','Ледяная защёлка','Стрелка свободна. Осталось снять блокировку.'],
-      [11,.6,'lever','Стопор дока','Створки разошлись. Прямо за ними — котельная.']
+      [2,.49,'heat','Рубашка обогрева','Лёд оттаял. Тёплая сталь снова держит подошвы.'],
+      [6,.49,'pattern','Ручная стрелка','Шплинты вошли в пазы. Теперь питанию есть куда идти.'],
+      [8,.56,'note','График дежурств','Вахта в доке закончилась три дня назад. Новую почему-то не назначили.'],
+      [11,.54,'switch','Два контура дока','Входной и выходной контуры замкнуты. Верхний подъёмник заработал.']
     ],
-    lines:[[0,'l3_a'],[5,'l3_ice']], vents:[], lifts:[3,6,10]
+    shelves:[[8,175,339,110],[8,593,273,132],[9,254,152,105]],
+    lines:[[0,'l3_a'],[1,'l3_ice']],vents:[],lifts:[4,13],
+    route:'Лёд гасит торможение. Выше теплее, а ещё там висит журнал смен.'
   },
   {
-    name:'Паровой цех',goal:'Уравнять давление',
-    hint:'Пар обжигает. Решётка накаляется перед выбросом: пережди его или перепрыгни. Сбрось давление в обоих контурах.',
-    tiles:[[930,465,0],[920,465,78],[780,415,101],[744,443,85],[753,381,74],[816,455,0],[1210,455,86],[816,417,82],[756,377,88],[922,454,0],[990,454,101],[791,418]],
+    name:'Паровой цех',goal:'Отвести пар от фермы',
+    hint:'Шипение предупреждает о выбросе. У котла дай стрелке войти в белую метку и отпусти E. На втором участке есть обход над трубами.',
+    tiles:[[814,501,60],[550,420,65],[505,338,70],[402,415,83],[632,502,0],[720,502,74],[402,432,69],[594,359,54],[515,438,70],[444,504,0],[712,504,0],[644,504,70],[355,431,57],[429,374,60],[624,299,82],[605,451,70],[539,502]],
     stations:[
-      [2,.56,'heat','Котёл № 1','Первый контур в норме. Вентиль второго за верхним мостком.'],
-      [5,.48,'pattern','Отсечные клапаны','Заслонки отвели пар на дренаж.'],
-      [7,.30,'note','Записка механика','«Не топите всё сразу. Если ехать порознь, хвост замёрзнет ещё до моста».'],
-      [9,.58,'heat','Котёл № 2','Давление выровнялось. Слышишь? Заработал грузовой кран.'],
-      [11,.53,'switch','Грузовая клеть','Клеть наверху. За ней уже виден разрыв.']
+      [2,.49,'bleed','Сброс давления','Первый котёл остыл. За ним можно пройти прямо над клапаном.'],
+      [7,.43,'heat','Распределитель пара','Поток ушёл в боковой коллектор. Обратная труба всё ещё горячая.'],
+      [10,.62,'note','Записка механика','«Если пустить пар в голову, в хвосте замёрзнут дети. Оставь байпас открытым».'],
+      [14,.47,'bleed','Обратный клапан','Контуры уравнены. Услышала, как натянулся трос снаружи.']
     ],
-    lines:[[0,'r_vent']], vents:[[0,.55],[1,.49],[3,.55],[4,.67],[6,.32],[6,.73],[8,.43],[10,.34],[10,.78]], lifts:[4]
+    shelves:[[9,155,271,101],[10,65,338,126],[10,492,299,126],[11,168,220,104]],
+    lines:[[0,'r_vent']],vents:[[0,.53],[1,.49],[4,.54],[5,.5],[8,.56],[10,.36],[11,.53],[13,.52],[15,.47]],lifts:[6,12],
+    route:'Развилка: пережди выброс внизу или поднимись на верхние трубы.'
   },
   {
-    name:'Подвесные фермы',goal:'Пройти над разрывом',
-    hint:'У красной ленты прыгни вправо и держи E. Клюв подхватит кольцо. Не отпускай до конца взмаха.',
-    tiles:[[871,423,80],[764,396,86],[810,430,490],[760,430,90],[780,370,85],[905,430,95],[845,400,72],[744,430,490],[768,430,87],[773,382,82],[914,456,0],[960,456]],
+    name:'Подвесные фермы',goal:'Переправить инструменты',
+    hint:'Перед провалом прыгни у ленты с зажатой E. Клюв отцепится сам. На клеть подавай ток короткими нажатиями с накатом.',
+    tiles:[[767,492,64],[415,405,65],[471,341,55],[582,430,490],[492,430,58],[597,364,63],[401,301,91],[565,418,75],[666,507,0],[663,507,68],[409,431,82],[540,368,80],[674,430,490],[592,430,60],[396,362,59],[554,448,0],[511,448]],
     stations:[
-      [1,.48,'tune','Сигнал крана','Маяк загорелся. Красная лента укажет на кольцо.'],
-      [4,.47,'lever','Лебёдка','Трос натянут. Держит!'],
-      [5,.66,'note','Бирка на тросе','«Не списывать. Второй крюк держит нагрузку с тройным запасом».'],
-      [6,.60,'switch','Контакторы крана','Второй кран под током.'],
-      [10,.47,'pattern','Грузовая цепь','Внизу оторвался вагон. Нужно спуститься на крышу!']
+      [1,.55,'pattern','Таль первого крана','Трос натянут. У края колышется лента.'],
+      [5,.58,'relay','Поворотная балка','Стрела смотрит поперёк разрыва. Следующий кран уже виден.'],
+      [8,.72,'note','Бирка на тросе','«Не списывать. Второй крюк держит нагрузку с тройным запасом».'],
+      [11,.45,'switch','Питание лебёдки','Контакторы сработали. Сначала кольцо, потом клеть до самого вагона.']
     ],
-    lines:[[0,'l2_b'],[2,'r_grapple']], vents:[], lifts:[4,9]
+    shelves:[[8,180,270,99],[8,549,289,128],[9,235,201,101]],
+    lines:[[0,'l2_b'],[3,'r_grapple']],vents:[],lifts:[6,10],route:'У фермы можно подняться за биркой на верхний трос.'
   },
   {
-    name:'Беглый вагон', goal:'Вернуть вагон в состав',
-    hint:'Прыгни на третий вагон. Чтобы свести сцепку, держи ↓ или S и отпусти в светлой зоне. Дальше разблокируй служебный перегон.',
-    tiles:[[680,426,110],[610,410,154],[630,410,0],[825,410,91],[862,471,0],[908,471,95],[830,409,86],[772,453,105],[786,417,90],[818,370,103],[808,443,0],[795,443]],
+    name:'Беглый вагон',goal:'Вернуть последний вагон',
+    hint:'На третьем вагоне удерживай ↓ или S и отпусти в светлой зоне. Дальше поднимись к перехватчику: оттуда видно хвост.',
+    tiles:[[680,426,110],[610,410,154],[630,410,0],[561,410,74],[386,345,64],[565,448,63],[434,507,0],[788,507,0],[612,507,66],[403,439,60],[421,365,73],[530,309,83],[583,414,81],[545,491,68],[491,407,60],[589,337,75],[620,443]],
     stations:[
-      [3,.78,'lever','Страховочный замок','Замок встал на место. Не зря Аврам держал для меня свет.'],
-      [5,.38,'note','Свинцовая пломба','Не оплавилась. Её аккуратно срезали со стороны машиниста.'],
-      [6,.65,'pattern','Служебный заслон','Цепь снята. Кто-то запер нам выход изнутри.'],
-      [9,.55,'tune','Частота диспетчера','Кто-то перехватил линию. Это голос Вейла.'],
-      [11,.46,'switch','Ввод на пост','Пост открыт. Приказ должен быть здесь.']
+      [3,.55,'lever','Страховочный захват','Состав цел. На цепи след от инструмента.'],
+      [7,.44,'note','Свинцовая пломба','Не оплавилась. Её аккуратно срезали со стороны машиниста.'],
+      [9,.55,'bleed','Тормозная магистраль','Давление растёт в обе стороны. Теперь состав не разорвёт.'],
+      [11,.57,'tune','Частота диспетчера','Кто-то перехватил линию. Я узнаю этот голос.'],
+      [15,.50,'relay','Переход на пост','След срезанной пломбы ведёт в архив диспетчерской.']
     ],
-    lines:[[0,'r12_0b'],[7,'r12_1c']],vents:[[4,.54],[7,.37],[8,.68],[10,.44]],lifts:[]
+    shelves:[[6,182,244,99],[7,64,329,128],[7,479,346,111],[8,104,224,112]],
+    lines:[[0,'r12_0b']],vents:[[5,.5],[7,.53],[8,.55],[12,.5],[14,.48]],lifts:[],
+    route:'Перила спасут от горячего пара. На верхней площадке блестит кусочек свинца.'
   },
   {
-    name:'Сигнальный двор',goal:'Вернуть ночной маршрут',
-    hint:'В шкафу Гильдии сохранилась запись. Сними запрет на ночную ветку и проверь оба сигнала перед башней.',
-    tiles:[[830,450,86],[850,417,81],[665,388,90],[800,442,90],[748,369,75],[824,429,0],[917,429,95],[805,372,104],[785,433,87],[870,370,79],[740,433,81],[830,414,0],[740,414]],
+    name:'Сигнальный двор',goal:'Вернуть маршрут на карту',
+    hint:'В архиве осталось подтверждение подлога. Восстанови схему маршрута, пройди по балкону или нижней линии и зажги семафор.',
+    tiles:[[821,465,65],[522,382,60],[460,302,84],[665,406,71],[502,497,72],[385,425,57],[477,371,63],[558,307,72],[536,423,85],[489,515,0],[695,515,0],[645,515,58],[378,447,61],[415,386,56],[478,311,70],[633,438,80],[498,511,61],[583,446,69],[546,375,65],[634,453]],
     stations:[
-      [0,.51,'archive','Журнал Гильдии','На полях запись: «Орсо — лишний». Под ней чужая печать.'],
-      [2,.62,'switch','Шкаф маршрутов','Обход был на старой схеме. Тео, ты это видишь?'],
-      [4,.52,'note','Перфолента','С последнего белого сигнала уже пришёл ответ. Но мы ещё не передавали позывной.'],
-      [5,.54,'tune','Запись диспетчера','В записи слышно, как кто-то диктует Вейлу новый маршрут.'],
-      [7,.51,'pattern','Входной семафор','Первый сигнал открыт. Остался предохранитель у башни.'],
-      [10,.50,'switch','Выходной семафор','На ветке зелёный. Осталось опустить мост вручную.'],
-      [12,.50,'lever','Рубильник башни','Электричество пропало. У стрелки только ручной привод.']
+      [0,.65,'archive','Журнал Гильдии','Орсо исключили из расписания ещё до аварии. Дед, ты слышал?'],
+      [3,.53,'relay','Вырванный маршрут','Путь на схеме не кончается. За линией разрыва есть поворот.'],
+      [7,.48,'tune','Архив Зари','Карта открыта. Тео смог разобрать подпись.'],
+      [10,.41,'note','Белый сигнал','Кто-то ответил с дальнего поста прежде, чем мы отправили позывной.'],
+      [14,.47,'switch','Выходной семафор','Ночная линия отвечает. Белый сигнал горит даже без питания.'],
+      [18,.47,'pattern','Резервная муфта','Питание погасло. Остался ручной привод у моста.']
     ],
-    lines:[[1,'e1'],[3,'e2'],[6,'r12_2c'],[9,'r12_3c']],vents:[[3,.54],[8,.61],[11,.53]],lifts:[4,9]
+    shelves:[[9,176,286,109],[10,45,318,129],[10,450,310,118],[11,155,241,104]],
+    lines:[],vents:[[4,.52],[10,.52],[11,.47],[15,.55],[17,.48]],lifts:[5,12,16],
+    route:'Верхний обход минует пар. На балконе осталась запись, которой нет в архиве.'
   },
   {
     name:'Ночная стрелка',goal:'Опустить мост для Орсо',
-    hint:'На ферме держи E в прыжке. После кольца доберись до самого края нижних мостков. Прыгни вправо, удерживая E, и повисни на тросе.',
-    tiles:[[680,426,105],[615,410,110],[650,410,40],[480,430,490],[410,430,120],[370,488]],
-    stations:[[1,.56,'lever','Защёлка моста','Ручной привод на той стороне. Клюв, нам пора!']],
-    lines:[[0,'r12_3a'],[2,'r12_3b']], vents:[], lifts:[]
+    hint:'Выровняй замки. У красной ленты держи E в прыжке. С нижних мостков прыгни к тросу и повисни на нём всем весом.',
+    tiles:[[680,480,105],[615,405,95],[665,331,40],[480,430,490],[410,430,120],[370,488]],
+    stations:[[1,.56,'relay','Ручной привод моста','Ручной привод на той стороне. Клюв, нам пора!']],
+    lines:[[0,'r12_3a'],[2,'r12_3b']], vents:[], lifts:[],shelves:[]
   }
 ];
-// Cable freight crossings: the trolley runs on a separate line. Irma must
-// feather the current under load; coasting cools the motor without a timer.
-for (const [zone,length,name] of [[1,2280,'Ледовый паром'],[3,2570,'Канатная клеть'],[5,2730,'Дрезина связи']]) {
-  const part=districts[zone], y=part.tiles.at(-1)[1];
-  part.haul={floor:part.tiles.length,length};
-  part.stations.push([part.tiles.length,.58,'ride',name,'Опора под ногами. Сходи по правому борту.']);
-  part.tiles.push([358,y,0],[535,y]);
-  part.hint+=' На переправе чередуй тягу E и движение накатом.';
-}
+const freight=districts[3];
+freight.haul={floor:freight.tiles.length,length:2570};
+freight.stations.push([freight.tiles.length,.58,'ride','Канатная клеть','Опора под ногами. Сходи по правому борту.']);
+freight.tiles.push([358,448,0],[535,448]);
+
 const COMPLETE = 700;
 const track = { roofs:[], hitch:1320, pivot:{x:2845,y:123}, rope:4170,
   brakeStart:154, brakeMin:22, brakeMax:72, closedGap:25, paint:paintDistrict };
-const stationKinds = {ride:'Запустить',key:'Взять',lever:'Потянуть',note:'Прочитать',archive:'Вскрыть',heat:'Повернуть',tune:'Настроить',pattern:'Снять замок',switch:'Соединить'};
+const stationKinds = {relay:'Перевести',bleed:'Сбросить',ride:'Запустить',key:'Взять',lever:'Потянуть',note:'Прочитать',archive:'Вскрыть',heat:'Повернуть',tune:'Настроить',pattern:'Снять замок',switch:'Соединить'};
 const warm = '#edbb86', cold = '#a1cbc4', paper = '#f1e7d4';
 const right = () => keys.has('KeyD') || keys.has('ArrowRight');
 const left = () => keys.has('KeyA') || keys.has('ArrowLeft');
@@ -328,6 +336,15 @@ function loadDistrict(zone) {
     const [floor,ratio,kind,label,result]=data;
     return {floor,kind,label,result,x:point(data),id:zone+':'+index+':'+kind,order:index};
   });
+  track.shelves=part.shelves.map(([floor,offset,width,rise],i)=>({
+    x:track.roofs[floor].x+offset,y:track.roofs[floor].base-rise,width,floor,index:1000+i,kind:'shelf'
+  }));
+  const note=track.stations.find(s=>s.kind==='note');
+  if(note&&track.shelves.length) {
+    const shelf=track.shelves[1];
+    note.floor=shelf.index;
+    note.x=shelf.x+shelf.width*.53;
+  }
   track.vents=part.vents.map((data,index)=>({x:point(data),floor:data[0],phase:index*.93,period:3.85+.22*(index%3)}));
   track.rings=track.roofs.flatMap((r,floor)=>r.gap>=430 ? [{x:r.x+r.width+r.gap*.5,y:123,floor}] : []);
   track.ring=track.rings[0] || null;
@@ -339,25 +356,55 @@ function loadDistrict(zone) {
   track.span=track.final ? 4810 : edge+42;
   track.zone=zone;
 }
+// The audio id is always paired with its own transcribed text. Exchanges
+// take focus; fleeting gameplay tips stay on the radio while Irma moves.
 function radio(...clips) {
-  for (const id of clips) {
+  for(const id of clips) {
     const clip=window.noirLines?.[id];
-    if(clip) world.queue.push({ ...clip,id });
+    if(clip)world.queue.push({...clip,id});
   }
 }
 function say(speaker,line,time,voiceId) {
   world.speaker=speaker;
   world.line=line;
   world.lineTime=time;
-  if(voiceId) startVoice(voiceId);
+  world.speech=voiceId||'';
+  if(voiceId)startVoice(voiceId);
 }
 function advanceRadio(w) {
-  if(w.lineTime>0 || !w.queue.length) return;
-  if(dialogueAudio && !dialogueAudio.paused && !dialogueAudio.ended && !dialogueAudio.muted) return;
-  const clip=w.queue.shift();
-  say(clip.speaker,clip.line,clip.time+.15,clip.id);
+  const audible=dialogueAudio&&!dialogueAudio.paused&&!dialogueAudio.ended&&!dialogueAudio.muted;
+  if(w.lineTime>0||audible&&w.lineTime> -3)return;
+  w.speech='';
+  if(w.queue.length){
+    const clip=w.queue.shift();
+    say(clip.speaker,clip.line,clip.time+.15,clip.id);
+  }else if(w.mode==='exchange')endExchange(w);
+}
+function exchange(...clips) {
+  const w=world;
+  if(!clips.some(id=>window.noirLines?.[id])||(!options.subs&&(!options.sound||!options.voice||!options.volume)))return;
+  w.mode='exchange';
+  w.vx=0;w.jumpBuffer=0;
+  keys.clear();
+  radio(...clips);
+  advanceRadio(w);
+}
+function endExchange(w){
+  if(w.mode!=='exchange')return;
+  w.queue=[];w.speech='';w.lineTime=0;
+  w.mode='run';keys.clear();
+  stopVoice();
+  subtitle();
+  delete document.body.dataset.speech;
+  delete document.body.dataset.exchange;
+  w.arrival=.6;
+}
+
+function surfaceAt(index) {
+  return index>=1000 ? track.shelves[index-1000] : track.roofs[index];
 }
 function onRoof(w,index) {
+  if(index>=1000)return;
   if (index<=w.visited) return;
   w.visited=index;
   for (const [at,...clips] of districts[w.zone].lines) if (at===index) radio(...clips);
@@ -370,7 +417,10 @@ function startAt(index,flags={}) {
   const zone=zoneAt(index), on=index%100;
   if(!Number.isInteger(index)||!districts[zone]?.tiles?.[on]) return startAt(0);
   const carryKeys=flags.transition ? [...keys].filter(code=>['ArrowLeft','ArrowRight','KeyA','KeyD','ShiftLeft','ShiftRight'].includes(code)) : [];
-  stopVoice();
+  const carryRadio=flags.transition&&world ? {
+    speaker:world.speaker,line:world.line,lineTime:world.lineTime,speech:world.speech,queue:world.queue.slice()
+  }:null;
+  if(!carryRadio)stopVoice();
   loadDistrict(zone);
   const roof=track.roofs[on];
   const coupled=file.done.includes('coupled');
@@ -385,10 +435,12 @@ function startAt(index,flags={}) {
     lineTime:0,landImpact:0,airTime:0,moveInput:0,jumpIntent:false,
     visited:on-1,workTime:0,arrival:flags.respawn ? 0 : 2.3
   };
+  if(carryRadio)Object.assign(world,carryRadio);
   if(flags.respawn) world.visited=on;
   onRoof(world,on);
   show('hud');
   for(const key of carryKeys)keys.add(key);
+  if(zone===0&&on===0&&!flags.respawn&&!file.done.length)exchange('r_start','r_start2');
   updateHUD();
 }
 function failedBrake(message) {
@@ -461,7 +513,8 @@ function crossingStep(w,dt){
   const before=w.crossing;
   w.crossing+=dt;
   if(before<.7&&w.crossing>=.7)sound.cue('whistle');
-  if(w.crossing>=9.05&&!w.ending&&((!w.queue.length&&w.lineTime<=0)||w.crossing>=18)){
+  const talking=dialogueAudio&&!dialogueAudio.paused&&!dialogueAudio.ended&&!dialogueAudio.muted;
+  if(w.crossing>=9.05&&!w.ending&&!w.queue.length&&w.lineTime<=0&&(!talking||w.lineTime<=-3)){
     w.ending=true;
     const finish=byId('finish');
     const p=finish.querySelector('p');
@@ -473,6 +526,13 @@ function crossingStep(w,dt){
       const seconds=Math.round(file.seconds);
       intro.textContent='В пути: '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+'   ·   Найдено записей: '+evidence()+'/6';
       p.appendChild(intro);
+      const closing=window.noirLines?.r12_ep3;
+      if(options.subs&&closing){
+        const caption=document.createElement('span');
+        caption.style.cssText='display:block;color:var(--ink);font-size:.82em;line-height:1.45;margin-top:.7em';
+        caption.textContent=closing.speaker+': '+closing.line;
+        p.appendChild(caption);
+      }
     }
     checkpoint(COMPLETE);
     show('finish');
@@ -511,6 +571,18 @@ function beginWork(w,s){
   w.vx=0;w.jumpBuffer=0;
   const work=w.work={s,age:0,round:0,progress:0,cursor:2,turns:0,point:10+(seed%13),
     targets:[60+(seed%27),16+(seed%14),55+(seed%35)],value:31,band:7,error:0};
+  if(s.kind==='bleed'){
+    work.point=0;work.band=w.zone===2&&s.order===0?12:w.zone===2?9:7;
+    work.targets=[49+(seed%14),74-(seed%11),39+(seed%19)];
+    work.required=s.order===0?2:3;work.pressing=false;
+  }
+  if(s.kind==='relay'){
+    const size=w.zone===3?3:w.zone===4?4:5;
+    work.cursor=0;
+    work.rotors=Array.from({length:size},(_,i)=>1+((seed+7*i)%3));
+    work.angled=Array.from({length:size+1},(_,i)=>i===0||i===size?0:((seed+i)%2?1:-1));
+    work.cascade=w.zone>=5;
+  }
   work.pattern=Array.from({length:Math.min(7,4+Math.floor(w.zone/2))},
     (_,i)=>[1,-1,1,1,-1,-1,1,-1,-1,1,1,1,-1][(seed+i)%13]);
   for(const n of [seed%5,(seed+2)%5,(seed+3)%5])work.value=circuitFlip(work.value,n);
@@ -521,13 +593,16 @@ function beginWork(w,s){
 function finishWork(w){
   const s=w.work.s;
   if(!finishedTask(s))file.done.push(s.id);
-  if(s.kind==='archive')radio('s6');
+
   s.opened=w.time;
   w.work=null;
   w.mode='run';
   w.workTime=.35;
   w.jumpBuffer=0;
-  w.popup={x:s.x,y:track.roofs[s.floor].y,time:1.1};
+  w.popup={x:s.x,y:surfaceAt(s.floor).y,time:1.1};
+  if(s.kind==='archive')exchange('s6','e1','e2');
+  if(s.kind==='tune'&&w.zone===4)exchange('r12_1c','r12_2c');
+  if(s.kind==='tune'&&w.zone===5)radio('r12_3c');
   sound.cue(s.kind==='note'||s.kind==='key'?'tick':'lock');
   notice(s.kind==='note'?'Запись '+evidence()+'/6  ·  '+s.result:s.result,s.kind==='note'?5.5:3.2,'good');
   save();
@@ -545,7 +620,16 @@ function workInput(w,code){
     else cancelWork(w);
     return;
   }
-  if(kind==='pattern' && dir){
+  if(kind==='relay'){
+    const count=q.rotors.length;
+    if(dir){q.cursor=(q.cursor+dir+count)%count;sound.cue('tick');}
+    if(confirm){
+      q.rotors[q.cursor]=(q.rotors[q.cursor]+1)%4;
+      if(q.cascade&&q.cursor+1<count)q.rotors[q.cursor+1]=(q.rotors[q.cursor+1]+3)%4;
+      q.turns++;sound.cue('switch');
+      if(q.rotors.every(n=>n===0))finishWork(w);
+    }
+  }else if(kind==='pattern' && dir){
     if(q.pattern[q.round]===dir){
       q.round++;sound.cue('tick');
       if(q.round===q.pattern.length)finishWork(w);
@@ -573,7 +657,21 @@ function workStep(w,dt) {
   q.age+=dt;q.error-=dt;
   w.workTime=.2;w.moveInput=0;
   w.x+=(s.x-39*w.face-w.x)*Math.min(1,dt*11);
-  if(s.kind==='ride'){
+  if(s.kind==='bleed'){
+    const pressing=keys.has('KeyE');
+    if(pressing&&!q.venting) {
+      q.point=Math.min(100,q.point+dt*(31+w.zone*2+q.round*8));
+      if(q.point===100){q.venting=true;q.error=.7;sound.cue('steam');}
+    }
+    if(!pressing&&q.pressing){
+      if(!q.venting&&Math.abs(q.point-q.targets[q.round])<=q.band){
+        q.round++;sound.cue('signal');
+        if(q.round===q.required){finishWork(w);return;}
+      }else{q.error=.53;sound.cue('miss');}
+      q.point=0;q.venting=false;
+    }
+    q.pressing=pressing;
+  }else if(s.kind==='ride'){
     const r=track.roofs[s.floor], {length}=districts[w.zone].haul;
     const pressing=keys.has('KeyE');
     if(!pressing&&q.point<38)q.trip=false;
@@ -596,6 +694,8 @@ function workStep(w,dt) {
 function workPrompt(q) {
   if(q.error>0)return 'Мимо метки. Ещё раз!';
   switch(q.s.kind){
+    case 'relay':return q.cascade?'← / → выбор  ·  E вращает звено и соседа справа  ·  Веди рельс слева направо':'← / → выбор  ·  E повернуть  ·  Соедини рельс по меткам  ·  ↓ отойти';
+    case 'bleed':return q.venting?'Отпусти E и попробуй снова':'Держи E  ·  Отпусти внутри светлой полосы  ·  ↓ отойти';
     case 'ride':return q.trip?'Перегрев! Отпусти E и остуди мотор':'Держи E для тяги  ·  Отпускай до красной черты, чтобы остыть  ·  ↓ к причалу';
     case 'lever':return 'Удерживай E, пока рычаг не войдёт в паз  ·  ↓ отойти';
     case 'pattern':return 'Повтори стрелки по порядку  ·  A / D или ← / →  ·  ↓ отойти';
@@ -604,6 +704,9 @@ function workPrompt(q) {
   }
 }
 function steamState(w,v){
+  if(w.zone===2&&((v.floor===4&&finishedTask(track.stations[0]))||
+      (v.floor===8&&finishedTask(track.stations[1]))||(v.floor===15&&finishedTask(track.stations[3]))))return 'safe';
+  if(w.zone===4&&v.floor===12&&finishedTask(track.stations[2]))return 'safe';
   const t=(w.time+v.phase)%v.period;
   return t<1.32?'live':t>v.period-.75?'hot':'safe';
 }
@@ -620,10 +723,10 @@ function liftStep(w,dt){
 }
 function land(w,floor){
   const old=w.visited;
-  w.floor=floor;w.y=track.roofs[floor].y;
+  w.floor=floor;w.y=surfaceAt(floor).y;
   w.landImpact=clamp(w.vy/730,.14,1);
   w.airTime=0;w.vy=0;w.released=false;
-  if(w.landImpact>.2)sound.cue(w.zone===1?'ice':'land');
+  if(w.landImpact>.2)sound.cue(w.zone===1?'ice':'land',w.landImpact);
   onRoof(w,floor);
   if(track.coupler&&floor===2&&!file.done.includes('coupled')){
     w.mode='brake';w.vx=0;w.x=track.roofs[2].x+120;w.jumpBuffer=0;
@@ -641,7 +744,7 @@ function runStep(w,dt){
   if(direction)w.face=direction;
   if(w.coast>0)w.coast-=dt;
   else {
-    const onIce=w.zone===1&&w.floor>=0;
+    const onIce=w.zone===1&&w.floor>=0&&w.floor<1000&&!finishedTask(track.stations[0]);
     const accel=(w.floor<0?1620:onIce?(direction?1020:770):1990)*dt;
     const pace=stride()?314:w.floor<0?254:186;
     w.vx+=clamp(direction*pace-w.vx,-accel,accel);
@@ -664,7 +767,7 @@ function runStep(w,dt){
     checkpoint(next);startAt(next,{transition:true});return;
   }
   if(w.floor>=0) {
-    const r=track.roofs[w.floor];
+    const r=surfaceAt(w.floor);
     w.step+=Math.abs(w.x-oldX)/29;
     if(w.x<r.x-5||w.x>r.x+r.width+5){
       const on=track.roofs.findIndex(q=>q!==r&&Math.abs(q.y-w.y)<1&&w.x>=q.x-5&&w.x<=q.x+q.width+5);
@@ -693,7 +796,9 @@ function runStep(w,dt){
     }
   }
   if(w.vy>=0) {
-    const floor=track.roofs.findIndex(r=>previous<=r.y+1&&w.y>=r.y&&w.x>=r.x-5&&w.x<=r.x+r.width+5);
+    const touches=r=>previous<=r.y+1&&w.y>=r.y&&w.x>=r.x-5&&w.x<=r.x+r.width+5;
+    const shelf=w.drop>0?null:track.shelves.find(touches);
+    const floor=shelf?shelf.index:track.roofs.findIndex(touches);
     if(floor>=0)land(w,floor);
   }
   if(w.y>683)fall(track.showRing&&Math.abs(w.x-track.pivot.x)<350?'Прыгни у красной ленты. Держи E до конца взмаха.':
@@ -702,10 +807,15 @@ function runStep(w,dt){
 function step(dt){
   const w=world;
   w.time+=dt;file.seconds+=dt;
+  w.drop=Math.max(0,(w.drop||0)-dt);
   w.noticeTime-=dt;w.arrival-=dt;w.lineTime-=dt;w.workTime=Math.max(0,w.workTime-dt);
   w.landImpact=Math.max(0,w.landImpact-dt/.18);
   w.airTime=w.floor<0?w.airTime+dt:0;
   if(w.popup)w.popup.time-=dt;
+  if(w.mode==='exchange'){
+    advanceRadio(w);
+    return;
+  }
   liftStep(w,dt);
   advanceRadio(w);
   switch(w.mode){
@@ -727,7 +837,7 @@ function step(dt){
   w.camera+=(target-w.camera)*Math.min(1,7*dt);
 }
 function promptFor(w){
-  if(w.mode==='crossing')return '';
+  if(w.mode==='crossing'||w.mode==='exchange')return '';
   if(w.mode==='work')return workPrompt(w.work);
   if(w.mode==='weight')return 'Держи E до зелёного сигнала';
   if(w.mode==='swing')return 'Держи E  ·  Клюв отцепится сам';
@@ -744,9 +854,12 @@ function promptFor(w){
   if(w.noticeTime>0)return w.notice;
   if(track.final&&w.x>3580)return 'С края прыгни вправо и держи E у троса';
   if(track.showRing&&w.x>=track.pivot.x-700&&w.x<track.pivot.x)return 'У края прыгни вправо и держи E  ·  Клюв';
-  if(track.vents.some(v=>v.x>w.x-38&&v.x<w.x+335))return 'Пар  ·  пережди выброс или перепрыгни струю';
+  if(w.floor>=1000)return 'Верхняя балка  ·  ↓ спуститься  ·  Пробел перейти на следующую';
+  if(track.shelves[0]&&w.x>=track.shelves[0].x-345&&w.x<track.shelves[0].x+110)
+    return 'Развилка  ·  Прыгни на балку за записью или иди внизу';
+  if(track.vents.some(v=>v.x>w.x-38&&v.x<w.x+335&&steamState(w,v)!=='safe'))return 'Пар  ·  пережди выброс или перепрыгни струю';
   if(w.zone===0&&w.visited===0&&w.x<450)return 'A / D или ← →  ·  Shift бег  ·  Пробел прыжок  ·  E действие';
-  const r=track.roofs[w.floor];
+  const r=surfaceAt(w.floor);
   if(r&&r.gap>10&&r.x+r.width-w.x<260)return 'Пробел у края  ·  удерживай направление';
   if(r?.trolley)return finishedTask(track.stations.at(-1))?'Сходи вправо  ·  причал':'Дойди до пульта  ·  E запустить';
   if(r&&r.kind==='lift')return 'Подъёмник  ·  прыгни с верхней точки';
@@ -763,8 +876,17 @@ function updateHUD() {
   text('goal',caption(w.zone)+' / 07   ·   '+part.name+'   /   '+goal);
   text('prompt',promptFor(w));
   byId('prompt').className='prompt '+(w.noticeTime>0?w.kind:ready?'good':'');
-  if(w.lineTime>0)subtitle(w.speaker,w.line);
-  else subtitle();
+  if(w.lineTime>0){
+    const kind=w.mode==='exchange'?'scene':'radio';
+    if(document.body.dataset.exchange!==kind)document.body.dataset.exchange=kind;
+    if(document.body.dataset.speech!==w.speech)document.body.dataset.speech=w.speech||'';
+    subtitle(w.speaker,w.line);
+  }
+  else {
+    if(document.body.dataset.speech)delete document.body.dataset.speech;
+    if(document.body.dataset.exchange)delete document.body.dataset.exchange;
+    subtitle();
+  }
 }
 function openJournal(){
   const current=world.zone;
@@ -845,7 +967,7 @@ function paintDistrict(g,w,scene,t){
       }
       for(let j=0;j<r.width-12;j+=28)line(r.x+j,r.y+4,r.x+j+13,r.y+16,'#a37f53',6);
     }
-    if(r.gap>40||scene.final&&i===5){
+    if(r.gap>10||scene.final&&i===5){
       for(let j=1;j<=4;j++)line(edge-14*j,r.y+13,edge-14*j+9,r.y+2,'#d7ad75',5);
       if(r.gap>300){
         line(edge-42,r.y,edge-42,r.y-88,'#312a25',8);
@@ -859,6 +981,28 @@ function paintDistrict(g,w,scene,t){
       label(caption(w.zone)+'·'+caption(i),x,y-124,17,'#ddc6a9');
       lantern(x,y-157,w.visited>=i?cold:warm,4);
     }
+  }
+  // Service beams can be jumped through from below. Their luminous top
+  // edge, cable anchors and exposed diagonal braces separate the two routes.
+  for(const ledge of scene.shelves) {
+    const {x,y,width}=ledge;
+    if(!visible(x,width+120))continue;
+    for(const edge of [x+14,x+width-14]){
+      line(edge,15,edge,y,'#14222b',4);
+      line(edge+1,0,edge+1,y,'#756b5a',1);
+      metal(edge-9,y-14,18,16);
+      bulb(edge,y-7,3,'#9b8c76');
+    }
+    const panels=Math.max(2,Math.floor(width/57));
+    for(let i=0;i<panels;i++){
+      const left=x+i*width/panels,right=x+(i+1)*width/panels;
+      line(left,y+5,(left+right)*.5,y+29,'#14222c',7);
+      line((left+right)*.5,y+29,right,y+5,'#14222c',7);
+      line(left,y+4,(left+right)*.5,y+28,'#85765c',1);
+    }
+    metal(x,y,width,8);line(x,y,x+width,y,'#e1c390',2);
+    line(x,y+30,x+width,y+30,'#1a272e',6);line(x,y+28,x+width,y+28,'#9a815f',1);
+    for(const edge of [x+7,x+width-7])lantern(edge,y+17,cold,3);
   }
   for(const v of scene.vents) {
     if(!visible(v.x))continue;
@@ -875,13 +1019,13 @@ function paintDistrict(g,w,scene,t){
   }
   for(const s of scene.stations){
     if(!visible(s.x))continue;
-    const y=scene.roofs[s.floor].y;
+    const y=surfaceAt(s.floor).y;
     const done=finishedTask(s),color=done?cold:warm;
     const close=Math.abs(w.x-s.x)<128&&w.floor===s.floor;
     const animated=options.reduced?1:clamp((w.time-(s.opened??-2))*1.65,0,1);
     const q=w.work?.s===s?w.work:null;
     g.save();g.translate(s.x,y);
-    if(s.kind!=='note'&&s.kind!=='ride'){
+    if(['pattern','lever','switch'].includes(s.kind)){
       const u=done?animated:q?.progress||0;
       metal(91,-168,11,166);
       metal(86,-170,21,32);
@@ -913,12 +1057,12 @@ function paintDistrict(g,w,scene,t){
           line(0,-44,0,-20,'#eec78f',5);
           line(0,-21,9,-21,'#eec78f',4);line(0,-28,6,-28,'#eec78f',3);
         }
-      }else if(s.kind==='heat'||s.kind==='tune'){
+      }else if(s.kind==='heat'||s.kind==='tune'||s.kind==='bleed'){
         bulb(0,-40,24,'#131a21');bulb(0,-40,18,'#8a6855');bulb(0,-40,13,'#1c2226');
         const a=(q?q.point/100:done?1:0)*Math.PI*1.6;
         for(let i=0;i<4;i++)line(0,-40,18*Math.cos(a+i*Math.PI/2),-40+18*Math.sin(a+i*Math.PI/2),'#c08056',4);
         bulb(0,-40,6,'#b58e66');
-      }else if(s.kind==='switch'||s.kind==='pattern'){
+      }else if(s.kind==='switch'||s.kind==='pattern'||s.kind==='relay'){
         for(let i=-1;i<=1;i++){
           box(i*12-3,-54,6,34,'#0e161b');
           box(i*12-4,done?-52:-32,8,7,'#c6a380');
@@ -952,14 +1096,47 @@ function paintDistrict(g,w,scene,t){
   if(w.mode==='work'){
     const q=w.work;
     const c=q.error>0?'#ec9a70':cold;
-    const ox=clamp(w.x-w.camera+160,412,870);
+    const actorX=w.x-w.camera;
+    const ox=w.y<395 ? clamp(actorX+(actorX<640?347:-347),290,990) : clamp(actorX+160,412,870);
     g.save();g.translate(w.camera+ox,110);
     box(-272,0,544,142,'#080e15ef');box(-271,0,542,2,'#a98c65');
     box(-270,140,540,1,'#89775d');
     for(const i of [-1,1])for(const j of [9,133])bulb(i*262,j,2.7,'#967f64');
     label(q.s.label.toUpperCase(),0,26,21,paper);
     const info=msg=>label(msg,0,117,15,c,'center','Golos Text');
-    if(q.s.kind==='ride'){
+    if(q.s.kind==='relay'){
+      const count=q.rotors.length;
+      const span=68;const left=-count*span/2;
+      for(let i=0;i<count;i++){
+        const turn=q.rotors[i],cx=left+span*(i+.5);
+        const ay=q.angled[i]*10,by=q.angled[i+1]*10;
+        const chosen=q.cursor===i;
+        box(cx-31,39,62,60,chosen?'#3a3430':'#15232b');
+        line(cx-32,101,cx+32,101,chosen?warm:'#605e52',chosen?3:1);
+        for(const [x,dy] of [[cx-32,ay],[cx+32,by]])bulb(x,69+dy,3,paper);
+        g.save();g.translate(cx,69);g.rotate(turn*Math.PI/2);
+        const rail=turn===0?cold:'#c49367';
+        for(const shift of [-3,3]){
+          line(-27,ay+shift,0,shift,rail,2.4);
+          line(0,shift,27,by+shift,rail,2.4);
+        }
+        bulb(19,by*.7,4,rail);
+        line(12,by*.44-4,19,by*.7,rail,2);line(12,by*.44+4,19,by*.7,rail,2);
+        g.restore();
+        if(turn===0)bulb(cx,69,4,'#e4f9ea');
+      }
+      const aligned=q.rotors.filter(n=>!n).length;
+      info(q.age>8?'СЛЕВА НАПРАВО   ·   СВЕТЛАЯ ТОЧКА СПРАВА':'СОВМЕСТИ РЕЛЬСЫ   '+aligned+' / '+count);
+    }else if(q.s.kind==='bleed'){
+      const px=n=>-203+n*4.06;
+      const target=q.targets[q.round];
+      box(-203,59,406,18,'#3b3e40');
+      box(-203,59,4.06*q.point,18,q.point>target+q.band?'#b65740':'#80694f');
+      box(px(target-q.band),54,q.band*8.12,28,'#729188');
+      for(const value of [target-q.band,target+q.band])line(px(value),50,px(value),86,paper,2);
+      line(px(q.point),47,px(q.point),90,warm,5);bulb(px(q.point),49,5,warm);
+      info(q.venting?'СБРОСЬ ДАВЛЕНИЕ':Math.abs(q.point-target)<=q.band?'ОТПУСТИ   E':'СБРОС   '+(q.round+1)+' / '+q.required);
+    }else if(q.s.kind==='ride'){
       box(-195,52,390,13,'#484440');box(-195,52,390*q.progress,13,cold);
       box(-195,77,390,10,'#402e2c');box(-195,77,3.9*q.point,10,q.point>=80?'#dc7145':warm);
       line(185,72,185,93,'#ed7752',4);
@@ -1102,12 +1279,23 @@ addEventListener('keydown', event => {
     return;
   }
   if (screenName === 'hud') {
+    if(world.mode==='exchange'){
+      if(['Enter','NumpadEnter','Space'].includes(code)){
+        event.preventDefault();
+        if(!event.repeat)endExchange(world);
+      }
+      return;
+    }
     if (['ArrowLeft','ArrowRight','KeyA','KeyD','ArrowDown','KeyS','Space','KeyE','KeyR','ShiftLeft','ShiftRight'].includes(code)) {
       event.preventDefault();
       if (event.repeat || world.mode === 'crossing') return;
       keys.add(code);
       if (code === 'KeyR') { startAt(file.checkpoint,{respawn:true}); return; }
       if (world.mode === 'work') { workInput(world,code); return; }
+      if ((code==='ArrowDown'||code==='KeyS')&&world.mode==='run'&&world.floor>=1000){
+        world.floor=-1;world.drop=.29;world.coyote=0;world.y+=3;world.vy=55;
+        return;
+      }
       if (code === 'Space' && world.mode === 'run') world.jumpBuffer = .15;
       if (code === 'KeyE' && world.mode === 'run') beginWork(world,nearestStation(world));
     }

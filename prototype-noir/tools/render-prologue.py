@@ -123,22 +123,30 @@ def centered(d,txt,y,font,fill,spacing=0):
             d.text((x,y),c,font=font,fill=fill,anchor='lt');x+=ww+spacing
 oswald=root/'fonts'/'Oswald.ttf'
 golos=root/'fonts'/'GolosText.ttf'
-titlefont=ImageFont.truetype(str(oswald),83)
+titlefont=ImageFont.truetype(str(oswald),65)
 smallfont=ImageFont.truetype(str(golos),14)
 tinyfont=ImageFont.truetype(str(golos),12)
 def title(t):
-    canvas=Image.new('RGB',(W,H),(6,9,15))
+    # Hold the last shot under the chapter slate; avoid cutting to a separate title screen.
+    fr=shot(5,dur[5])
+    reveal=smooth(t/1.26)
+    fade=1-smooth((t-4.1)/1.15)
+    grade=(1-.86*reveal*np.clip(1-X/(W*.79),0,1)**1.35)
+    grade=np.asarray(grade,dtype=np.float32)*(.95+.05*fade)*fade
+    graded=cv2.multiply(fr,cv2.merge([np.tile(grade,(AH,1))]*3),dtype=cv2.CV_8U)
+    base=np.full((H,W,3),6,np.uint8)
+    base[top:top+AH]=graded
+    canvas=Image.fromarray(base[:,:,::-1])
     d=ImageDraw.Draw(canvas)
-    appear=smooth(t/1.1)*(1-smooth((t-4.5)/.75))
-    for k in range(165):
-        y=310+k
-        u=1-abs(k-48)/117
-        d.line((300+abs(k-34)*2.1,y,980-abs(k-34)*2.1,y),fill=tuple(int(b+max(0,u)**3*appear*c) for b,c in zip((6,9,15),(12,6,2))))
-    w=180*smooth((t-.05)/2.0)
-    c=tuple(int(c*appear) for c in (175,109,66))
-    d.line((W/2-w,413,W/2+w,413),fill=c,width=1)
-    centered(d,'ЛИНИЯ ЗАРИ',300,titlefont,tuple(int(c*appear) for c in (247,230,206)),9)
-    centered(d,'П Р О Л О Г',445,smallfont,tuple(int(c*appear) for c in (196,185,173)))
+    appear=smooth((t-.36)/1.25)*fade
+    warm=lambda c:tuple(int(c[i]*appear+(19,24,31)[i]*(1-appear)) for i in range(3))
+    if appear<.035:
+        return np.asarray(canvas)[:,:,::-1].copy()
+    d.text((103,266),'ХАЛЬДА  /  ОРСО',font=smallfont,anchor='lt',fill=warm((202,163,122)))
+    d.text((99,303),'ПОСЛЕДНЕЕ ОКНО',font=titlefont,
+           fill=warm((245,229,210)),anchor='lt',stroke_width=0)
+    d.line((103,398,103+402*smooth((t-.35)/2),398),fill=warm((178,122,82)),width=2)
+    d.text((103,424),'ГЛАВА  I',font=tinyfont,fill=warm((199,184,167)),anchor='lt')
     return np.asarray(canvas)[:,:,::-1].copy()
 def frame(t):
     if t>=end:
@@ -150,7 +158,7 @@ def frame(t):
     if i and ti<xf:
         old=shot(i-1,dur[i-1]+ti*.35)
         p=smooth(ti/xf); fr=cv2.addWeighted(old,1-p,fr,p,0)
-    f=smooth(t/.9)*(1-smooth((t-(end-.92))/.92))
+    f=smooth(t/.9)
     if f<1: fr=cv2.convertScaleAbs(fr,alpha=f)
     res=np.full((H,W,3),6,np.uint8)
     res[top:top+AH]=fr

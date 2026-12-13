@@ -283,3 +283,27 @@ body { background:#050609; }
   #hud .prompt { bottom:16%; font-size:clamp(9px,1.36cqw,20px); }
   #hud:not([hidden]) ~ #subtitle { bottom:23%; font-size:clamp(9px,1.59cqw,24px); }
 }
+
+/* The postscript uses a quiet painted shot, not the title menu artwork. */
+#finish {
+  isolation:isolate;
+  background: #080b10;
+}
+#finish::before {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  inset:0;
+  background:url("intro/city.jpg") 65% 48% / cover no-repeat;
+  filter:brightness(.65) saturate(.62) contrast(1.05);
+}
+#finish::after {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  inset:0;
+  background:linear-gradient(90deg,#090d14f7 0%,#090d14e8 28%,#090d1499 58%,#090d1422 100%),linear-gradient(0deg,#070911dd,transparent 58%);
+}
+#finish .panel {box-shadow:none;}
+#finish .label {color:#d1a878;}
+#finish #game-end-note {max-width:41cqw;}

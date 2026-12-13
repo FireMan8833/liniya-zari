@@ -4,7 +4,7 @@
 // as Irma's feet, with a second layer of rail and wind sounds for each station.
 const railwaySound = (() => {
   let context, master, noise, bankRequested = false;
-  let zone = -1, crossing = false, previousStep = null, stride = 0, strideSeed = 0;
+  let zone = -1, crossing = false, previousStep = null, stride = 0, lastTake = -1;
   let beat = 0, nextBeat = 0, nextGust = 5, sinceContact = 1;
   const samples = new Map(), pending = new Set(), loops = new Map();
   const sources = new Set();
@@ -153,16 +153,72 @@ const railwaySound = (() => {
     source.stop(start + duration);
   }
 
-  function cue(name) {
+  // Filter and round the transient on this one bus only. The archived clips
+  // have a sharp first millisecond; the landing also has a strong sub-bass tail.
+  const surfaces = [
+    // pitch, low cut, high cut, weight
+    [.96, 155, 2360, 1],     // roof
+    [1.08, 210, 3230, .88],  // ice
+    [.91, 150, 1950, .99],   // workshop
+    [1.03, 175, 2700, .92],  // trusses
+    [.94, 160, 2120, .96],   // carriage
+    [.98, 145, 2450, .93],   // yard
+    [1.01, 165, 2630, .95]   // tower
+  ];
+  function sole(name, amount, pitch, low, high, attack, length, offset = 0, delay = 0) {
+    const buffer = samples.get(name);
+    if (!buffer) return false;
+    const source = context.createBufferSource();
+    const hp = context.createBiquadFilter(), lp = context.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = low; hp.Q.value = -3;
+    lp.type = 'lowpass'; lp.frequency.value = high; lp.Q.value = -3;
+    const envelope = context.createGain();
+    const t = context.currentTime + delay, end = t + Math.min(length, (buffer.duration - offset) / pitch);
+    source.buffer = buffer;
+    source.playbackRate.value = pitch;
+    envelope.gain.setValueAtTime(0, t);
+    envelope.gain.linearRampToValueAtTime(amount, t + attack);
+    envelope.gain.linearRampToValueAtTime(amount * .72, t + attack + .044);
+    envelope.gain.linearRampToValueAtTime(0, end);
+    source.connect(hp).connect(lp).connect(envelope).connect(master);
+    track(source);
+    source.start(t, offset);
+    source.stop(end);
+    return true;
+  }
+
+  function footfall(speed, index) {
+    const [pitch, low, high, weight] = surfaces[zone] || surfaces[0];
+    const effort = Math.max(0, Math.min(1, (speed - 50) / 264));
+    const emphasis = (index % 2 ? .96 : 1) * (.93 + .14 * Math.random());
+    const gain = (.073 + .092 * effort) * emphasis * weight;
+    // Two alternative takes at every contact; never repeat the same one twice.
+    lastTake = (lastTake + 1 + Math.floor(Math.random() * 2)) % 3;
+    const rate = pitch * (.965 + Math.random() * .07);
+    const touch = .012 - .005 * effort;
+    // Keep only a trace of the metal transient. A different short, unpitched
+    // slice of grit under the heel and a softer toe release replace the bell tone.
+    const texture = .018 + Math.random() * .187;
+    const planted = sole('crumble', gain * .82, rate * .87, low, high * .62,
+      touch, .094, texture);
+    if (planted) sole('crumble', gain * .32, rate * 1.18, low * 1.6, high,
+      .014, .078, texture + .147, .039 + Math.random() * .012);
+    if (!sole('step' + lastTake, gain * (planted ? .24 : .68), rate * .91,
+      low, high, touch, .071) && !planted) play(1050, .09, .037, 'steam', 340, 0, .012);
+  }
+
+  function cue(name, impact = .62) {
     if (!context || context.state !== 'running') return;
     if (name === 'tick') play(390, .10, .052, 'sine', 510);
     if (name === 'jump') {
-      if (!sample('jump', .6, .96)) play(350, .25, .21, 'steam', 1600);
+      if (!sole('jump', .29, .96, 148, 2780, .009, .20)) play(350, .23, .102, 'steam', 1500);
     }
-    if (name === 'land') {
+    if (name === 'land' || name === 'ice') {
       sinceContact = 0;
-      sample('land', .43, zone === 1 ? 1.22 : .86);
-      play(103, .17, .18, 'triangle', 43);
+      const force = Math.max(.15, Math.min(1, impact));
+      const icy = name === 'ice';
+      sole('land', .118 + force * .14, icy ? 1.06 : .96, 95, 1900, .008, .22);
+      if (icy) sole('crumble', .039 + force * .044, 1.14, 255, 3300, .013, .185);
     }
     if (name === 'brake') {
       sample('steam', .58, .77);
@@ -191,7 +247,6 @@ const railwaySound = (() => {
       for (const pitch of [220, 277.18, 329.63]) play(pitch, 2.9, .09, 'triangle', pitch * .96, 0, .24);
     }
     if (name === 'steam') sample('steam', .47, 1.06);
-    if (name === 'ice') sample('crumble', .29, 1.38);
     if (name === 'switch') { sample('plate', .4, 1.04); sample('chain', .18, .8, .03); }
     if (name === 'signal') { sample('checkpoint', .22); play(587.33, .85, .052); }
     if (name === 'alarm') { play(251, .74, .082, 'triangle', 236); play(251, .74, .06, 'triangle', 236, .51); }
@@ -210,17 +265,11 @@ const railwaySound = (() => {
     // Use the animation's actual contact phase: slow walks, sprint transitions
     // and shortened strides should never run ahead of the sound of the boots.
     if (Number.isFinite(footPhase)) stride = footPhase;
-    else if (grounded) stride += speed * dt / (109 + 49 * Math.max(0, Math.min(1, (speed - 186) / 128)));
+    else if (grounded) stride += speed * dt / (103 + 43 * Math.max(0, Math.min(1, (speed - 186) / 128)));
     const landing = Math.floor(stride * 2);
     sinceContact += dt;
     if (!passing && grounded && speed > 26 && previousStep !== null && landing > previousStep && sinceContact > .105) {
-      const hard = speed > 221;
-      const key = 'step' + [0, 1, 2, 0, 2, 1][strideSeed++ % 6];
-      const tilt = zone === 1 ? 1.27 : zone === 2 ? .81 : .98;
-      if (!sample(key, hard ? .34 : .205, tilt * (.97 + Math.random() * .06))) {
-        play(1030, .1, .092, 'steam', 125);
-      }
-      if (zone === 1 && strideSeed % 4 === 2) sample('crumble', .077, 1.58);
+      footfall(speed, landing);
       sinceContact = 0;
     }
     previousStep = grounded ? landing : null;
@@ -233,10 +282,13 @@ const railwaySound = (() => {
     nextBeat -= dt;
     if (nextBeat <= 0) {
       nextBeat = beds[passing ? 7 : zone][5];
-      const strength = passing || zone === 4 ? .092 : zone === 1 || zone === 3 ? .022 : .048;
-      play(77, .39, strength, 'triangle', 42);
-      play(920, .11, strength * .76, 'steam', 210, .08);
-      play(175, .12, strength * .49, 'triangle', 96, .165);
+      // A restrained rail pulse, not a second pair of footsteps at idle.
+      // Keep approaching wagons audible, leave the docks and trusses to the wind.
+      if ((passing || zone === 4 || zone === 0) && sinceContact > .12) {
+        const strength = (passing || zone === 4 ? .031 : .018) * (.82 + .18 * Math.random());
+        play(104, .29, strength, 'sine', 63, 0, .034);
+        if (beat % 2 === 0) play(785, .15, strength * .57, 'steam', 290, .082, .022);
+      }
       if (++beat % 8 === 0 && !loops.has('music_' + beds[passing ? 7 : zone][0])) {
         play(110, 4.5, .033, 'sine', 110, 0, .9);
         play(164.81, 4.7, .027, 'sine', 164.81, .25, .86);

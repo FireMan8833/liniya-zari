@@ -128,19 +128,21 @@ const artwork = (() => {
         c.fillRect(645, 192, 132, 268);
       });
     art.upperLeg = part(644, 365, 131, 247, 706, 426,
-      'M651 398 Q682 374 743 390 L759 443 767 502 762 566 Q764 601 727 607 L687 604 673 588 665 487 Q644 468 651 398 Z',
+      'M655 405 Q670 380 712 382 Q749 389 757 437 L762 507 761 557 Q758 598 725 606 Q683 607 675 578 L670 514 670 487 Q636 441 655 405 Z',
       c => {
         c.drawImage(art.hero, 674, 466, 55, 62, 713, 399, 58, 97);
         c.drawImage(art.hero, 700, 491, 70, 53, 697, 457, 79, 41);
       });
+    art.knee = part(662, 531, 108, 121, 717, 587,
+      'M676 575 Q679 542 718 541 Q756 543 760 567 L754 602 Q741 631 716 634 Q671 631 676 575 Z');
     art.lowerLeg = part(646, 537, 130, 275, 717, 587,
-      'M670 565 Q702 538 763 559 L756 609 744 658 737 682 727 695 724 775 Q708 792 668 782 L661 718 Q655 702 663 694 L651 676 657 631 673 601 Z');
+      'M676 569 C683 543 750 540 760 567 L755 605 741 645 737 680 728 695 727 709 722 768 Q708 792 668 782 L669 749 664 715 660 708 662 693 652 678 656 663 656 640 671 606 Z');
     art.boot = part(650, 735, 152, 109, 694, 777,
-      'M664 751 Q690 763 724 745 L726 768 757 786 Q783 789 784 812 L796 827 777 822 781 838 756 829 746 838 726 829 715 834 693 816 689 832 681 821 660 818 664 787 Z');
+      'M669 752 Q689 761 723 746 L725 768 753 785 Q783 788 784 813 L794 826 779 822 780 835 762 830 754 829 747 837 741 829 726 829 721 833 719 826 697 822 689 831 683 822 668 819 664 826 662 815 664 784 Z');
     art.bicep = part(654, 183, 96, 188, 704, 224,
-      'M665 223 Q684 170 727 200 Q745 217 739 253 L736 321 743 345 Q727 372 674 356 L663 292 660 253 Z');
+      'M665 223 Q684 170 727 200 Q745 217 739 253 L736 321 Q742 359 711 362 Q678 368 671 344 L663 292 660 253 Z');
     art.cuff = part(657, 303, 132, 158, 704, 331,
-      'M671 329 Q703 301 732 313 L747 359 768 425 771 441 727 455 690 395 Z');
+      'M673 343 Q669 308 705 308 Q735 306 740 338 L747 359 768 425 771 441 727 455 690 395 Z');
     art.hand = part(722, 420, 73, 82, 746, 442,
       'M723 445 L765 425 781 473 774 490 754 489 Q728 493 728 475 Z');
     art.tool = part(1191, 645, 321, 177, 1372, 732,
@@ -229,12 +231,15 @@ const artwork = (() => {
     g.restore();
   }
 
-  function joint(x, y, fx, fy, upper, lower, bend) {
+  function joint(x, y, fx, fy, upper, lower, bend, ease = 0) {
     // At full reach, share a small extension across both bones instead of
     // dislocating the wrist or knee. Keep the elbow pointing back at rest.
     const dx = fx - x, dy = fy - y;
     const r = Math.max(.001, Math.hypot(dx, dy));
-    const stretch = Math.max(1, r / (upper + lower - 1));
+    // Soften the last few degrees of knee extension. A hard IK reach
+    // limit makes the joint snap straight and pop back on every stride.
+    const excess = r - upper - lower + 1;
+    const stretch = 1 + .5 * (excess + Math.hypot(excess, ease)) / (upper + lower);
     upper *= stretch;
     lower *= stretch;
     const d = Math.max(Math.abs(upper - lower) + 1, r);
@@ -243,25 +248,39 @@ const artwork = (() => {
     return [x + (dx * along - dy * normal) / r, y + (dy * along + dx * normal) / r];
   }
 
+  // The actual contact points in the illustrated boot, relative to its ankle.
+  // Rotate around tread, not ankle: a planted toe must not slide backwards
+  // while the heel rises. Both axes matter with long, stiff climbing boots.
+  function tread(tilt) {
+    const toe = tilt > 0 ? 82 : -29;
+    const c = Math.cos(tilt), s = Math.sin(tilt);
+    return { dx: toe * (1 - c) + 52 * s, height: toe * s + 52 * c };
+  }
+
   function stride(phase, running, cycle) {
-    // Constant world speed under the supporting foot. Passing foot describes a
-    // Hermite return arc with the very same velocity at toe-off and heel strike.
-    const support = mix(.585, .40, running);
-    const stride = cycle * support / S;
+    // Double support in a walk, brief flight in a run. At speed the ankle
+    // strikes closer to the body, while the push travels further behind it.
+    const support = mix(.57, .418, running);
+    const length = cycle * support / S;
+    const center = -17 - 20 * running;
+    const strike = mix(-.175, -.08, running), toeOff = mix(.44, .75, running);
     if (phase <= support) {
       const along = phase / support;
-      const tilt = -.19 * (1 - smooth(along / .21)) + (.35 + running * .17) * smooth((along - .73) / .27);
-      return { x: stride * (.5 - along), lift: 0, tilt, planted: true };
+      const tilt = strike * (1 - smooth(along / .22)) + toeOff * smooth((along - .69) / .31);
+      return { x: center + length * (.5 - along) + tread(tilt).dx, lift: 0, tilt, planted: true };
     }
+    // Cubic with the same world-space velocity on either side of contact.
+    // Draw the heel under the pack early, then swing the shin through late.
     const u = (phase - support) / (1 - support);
     const vel = -cycle * (1 - support) / S;
-    const up = Math.sin(Math.PI * u);
-    const roll = mix(.35 + running * .17, -.19, smooth(u))
-      + Math.sin(u * tau) * (.22 + running * .15);
+    const up = Math.sin(Math.PI * u) ** 2;
+    const tilt = mix(toeOff, strike, smooth(u)) + Math.sin(u * tau) * up * (.22 + running * .35);
     return {
-      x: stride * (smooth(u) - .5) + vel * u * (1 - u) * (1 - 2 * u),
-      lift: up * up * (65 + 71 * running) * (1.25 - .5 * u),
-      tilt: roll, planted: false
+      x: center + length * (smooth(u) - .5) + vel * u * (1 - u) * (1 - 2 * u)
+        + tread(toeOff).dx * (1 - smooth(u / .36)) + tread(strike).dx * smooth((u - .75) / .25)
+        + up * (19 + running * 20),
+      lift: up * (44 + 75 * running) * (1.38 - .76 * u),
+      tilt, planted: false
     };
   }
 
@@ -272,33 +291,43 @@ const artwork = (() => {
     const moving = grounded && w.mode === 'run' && speed > 12;
     const work = w.mode === 'work' || (w.workTime > 0 && !moving && grounded);
     const brake = w.mode === 'brake' && w.braking;
-    const face = hanging ? 1 : (speed > 65 && moving ? Math.sign(w.vx) : w.face || 1);
+    const face = hanging ? 1 : (moving ? Math.sign(w.vx) : w.face || 1);
     const dist = (w.step || 0) * 29;
     const time = w.time || 0;
     if (!actor || actor.world !== w || time < actor.t || Math.abs(actor.x - w.x) > 160 || actor.zone !== w.zone) {
-      actor = { world: w, t: time, zone: w.zone, x: w.x, speed, dist, phase: .035,
+      actor = { world: w, t: time, zone: w.zone, x: w.x, speed, dist, phase: .157, front: 1,
         face, grounded, hanging, vy: 0, lastTurn: -10, launch: -10, landed: -10, force: 0,
         idle: 0, blend: moving ? 1 : 0, rush: smooth((speed - 202) / 103),
         handle: Number(work), brake: Number(brake), acc: 0, pack: 0, air: grounded ? 0 : 1 };
     }
     const a = actor, dt = Math.min(.09, time - a.t);
-    if (a.face !== face && !hanging) a.lastTurn = time;
+    if (a.face !== face && !hanging) {
+      a.lastTurn = time;
+      if (grounded && speed < 150) {
+        a.front *= -1;
+        a.phase = Math.floor(a.phase) + (a.front > 0 ? .157 : .657);
+        a.blend *= .24;
+      }
+    }
     if (a.grounded && !grounded && !hanging) a.launch = time;
     if (!a.grounded && grounded && !a.hanging) {
       a.landed = time;
       a.force = sat((a.vy + 80) / 760);
       a.phase = .035;
     }
-    a.acc = approach(a.acc, Math.max(-1, Math.min(1, (speed - a.speed) / Math.max(1, 2000 * dt))), 15, dt);
+    // Finish on the leading foot rather than always swapping back to the
+    // same mirrored rest pose when the player releases the direction key.
+    if (grounded && a.speed >= 118 && speed < 118) a.front = Math.cos((a.phase + .007) * tau) >= 0 ? 1 : -1;
+    a.acc = approach(a.acc, Math.max(-1, Math.min(1, (speed - a.speed) / Math.max(1, 2000 * dt))), 14, dt);
     a.rush = approach(a.rush, smooth((speed - 202) / 105), 17, dt);
-    a.blend = approach(a.blend, moving ? smooth(speed / 115) : 0, moving ? 27 : 21, dt);
+    a.blend = approach(a.blend, moving ? smooth(speed / 146) : 0, moving ? 23 : 19, dt);
     a.handle = approach(a.handle, work ? 1 : 0, work ? 13 : 11, dt);
     a.brake = approach(a.brake, brake ? 1 : 0, 15, dt);
     a.air = approach(a.air, grounded ? 0 : 1, grounded ? 28 : 23, dt);
     a.idle = grounded && !moving && !work && !brake ? a.idle + dt : 0;
-    const cycle = mix(109, 158, a.rush);
+    const cycle = mix(103, 146, a.rush);
     if (grounded && dist > a.dist) a.phase += Math.min(48, dist - a.dist) / cycle;
-    else if (a.idle > .25) a.phase = .025;
+    else if (a.idle > .25) a.phase = Math.floor(a.phase) + (a.front > 0 ? .157 : .657);
     const rise = sat(-(w.vy || 0) / 705), drop = sat((w.vy || 0) / 700);
     const land = Math.max(a.force * Math.sin(Math.PI * sat((time - a.landed) / .23)), .34 * (w.landImpact || 0));
     const shunt = Math.sin(Math.PI * sat((time - a.lastTurn) / .17));
@@ -317,13 +346,15 @@ const artwork = (() => {
       kind === 'lever' ? 1 - 2 * w.work.progress :
       kind === 'switch' ? .4 * (w.work.cursor - 2) : Math.sin(clock * 6.4);
     const heel = a.blend * (1 - a.air) * (1 - exert);
-    const down = .5 + .5 * Math.cos((a.phase - a.rush * .105) * tau * 2);
-    const padding = Math.max(land, shunt * .57) * (1 - a.air);
-    const bounce = heel * (down * (34 + a.rush * 18) + a.rush * 6);
-    let hipY = -402 + 4 * heel + bounce + 57 * padding + 83 * a.handle + 74 * a.brake + weight * 3;
-    let hipX = -2 + weight * 13 + heel * 4 - exert * 30 - padding * 16;
-    let lean = .008 + heel * (.086 + a.rush * .19) - weight * .023
-      + a.acc * .095 + padding * .21 + a.handle * (.48 + workBeat * .056) + a.brake * .26;
+    const beat = (a.phase - .039 - a.rush * .106) * tau * 2;
+    const down = .5 + .5 * Math.cos(beat);
+    const stop = Math.max(0, -a.acc) * (1 - exert) * (1 - a.air);
+    const padding = Math.max(land, shunt * .34, stop * .36) * (1 - a.air);
+    const bounce = heel * (down * (24 + a.rush * 10) + a.rush * 8);
+    let hipY = -404 + bounce + 50 * padding + 83 * a.handle + 74 * a.brake + weight * 3;
+    let hipX = -2 + weight * 13 - exert * 30 - padding * 16 - stop * 17;
+    let lean = .008 + heel * (.061 + a.rush * .146 + .024 * Math.sin(beat - .78)) - weight * .023
+      + a.acc * .122 + padding * .14 + a.handle * (.48 + workBeat * .056) + a.brake * .26;
     let tilt = -lean * .64 + .14 * a.handle + look * -.13 + .039 * weight + padding * .12 + .31 * gauge;
     let turn = 0;
     let feet, hands;
@@ -352,20 +383,23 @@ const artwork = (() => {
       feet = [-1, 1].map(side => {
         const f = stride(fract(a.phase + (side < 0 ? .5 : 0)), a.rush, cycle);
         const angle = mix(f.tilt * heel, mix(side > 0 ? .04 : .83, .20, drop), a.air);
-        const roll = Math.max(0, Math.sin(angle) * 82, -Math.sin(angle) * 29);
-        const home = side * (53 + 39 * exert) - 16;
+        const roll = tread(angle).height;
+        const home = side * mix(a.front * (53 + 34 * stop), 92, exert) - 16;
         const x = mix(home, f.x, heel);
         const h = side > 0 ? 20 + 142 * tuck : 6 + 85 * tuck * (1 - rise);
         const flyX = mix(side > 0 ? 128 : -162, side > 0 ? 78 : -58, drop) * (.72 + travel * .28);
-        return { x: mix(x, flyX, a.air), y: -48 - roll - mix(f.lift * heel, h, a.air),
+        return { x: mix(x, flyX, a.air), y: -roll - mix(f.lift * heel, h, a.air),
           tilt: angle, planted: grounded && (f.planted || heel < .22) };
       });
       hands = [-1, 1].map(side => {
-        const counter = -Math.cos((a.phase + (side < 0 ? .5 : 0)) * tau - .25);
-        const sweep = heel * counter;
+        // The elbow leads, the cuff trails. Two linked arcs keep the arm
+        // folded in the sprint rather than driving a fist straight forward.
+        const wave = (a.phase + (side < 0 ? .5 : 0)) * tau;
+        const shoulder = mix(-.13, -.15, a.rush) - Math.cos(wave + .20) * mix(.456, .77, a.rush);
+        const forearm = mix(.486, 1.374, a.rush) - Math.cos(wave - .23) * mix(.489, .958, a.rush);
         const readGauge = gauge * (side > 0 ? 1 : .44);
-        let x = 26 + side * 19 + sweep * (101 + 59 * a.rush) + weight * 10;
-        let y = 247 - heel * (49 + a.rush * 70) - sweep * 38 + 4 * breathing;
+        let x = mix(26 + side * 19 + weight * 10, 124 * Math.sin(shoulder) + 129 * Math.sin(forearm), heel);
+        let y = mix(247 + 4 * breathing, 124 * Math.cos(shoulder) + 129 * Math.cos(forearm), heel);
         x = mix(x, 147, readGauge);
         y = mix(y, 27, readGauge);
         x = mix(x, 145 + side * 23 + workBeat * 34, a.handle);
@@ -380,7 +414,8 @@ const artwork = (() => {
     w.footPhase = a.phase;
     Object.assign(a, { t: time, x: w.x, dist, face, speed, grounded, hanging, vy: w.vy || 0 });
     return { hanging, grounded, face, feet, hipX, hipY, lean, tilt, turn, hands, pack: a.pack, pad: padding,
-      work: a.handle, workBeat, tool: isValve || kind === 'switch', breath: breathing, idle: settle, lift: heel * Math.sin(a.phase * tau) };
+      work: a.handle, workBeat, tool: isValve || kind === 'switch', breath: breathing, idle: settle,
+      lift: heel * Math.cos(a.phase * tau + .16), swing: heel * Math.sin(beat - .78), pivot: shunt };
   }
 
   function irma(w, reduced) {
@@ -394,19 +429,23 @@ const artwork = (() => {
       for (const foot of p.feet) if (foot.planted) {
         g.fillStyle = '#030811bb';
         g.beginPath();
-        g.ellipse(w.x + (foot.x + 23) * S * p.face, w.y, 13, 2.1, 0, 0, tau);
+        const roll = Math.max(-1, Math.min(1, foot.tilt * (foot.tilt > 0 ? 4 : 7)));
+        g.ellipse(w.x + (foot.x + 23 + roll * 40) * S * p.face, w.y, 12 - Math.abs(roll) * 6, 1.8, 0, 0, tau);
         g.fill();
       }
     }
     g.translate(w.x, w.y - (p.hanging ? 111 : 0));
     g.rotate(p.turn);
-    g.scale(S * p.face, S);
+    g.scale(S * p.face * (1 - .058 * p.pivot), S);
 
     function leg(i) {
-      const f = p.feet[i], x = p.hipX + (i ? 10 : -10), y = p.hipY;
-      const [kx, ky] = joint(x, y, f.x, f.y, 164, 194, -1);
+      const f = p.feet[i], x = p.hipX + (i ? 1 : -1) * (8 + 7 * p.lift), y = p.hipY;
+      const [kx, ky] = joint(x, y, f.x, f.y, 164, 194, -1, 13);
       bone(art.upperLeg, x, y, kx, ky, 11, 161, !i);
       bone(art.lowerLeg, kx, ky, f.x, f.y, -23, 190, !i);
+      // The stitched pad follows the bisector rather than breaking into
+      // square halves on the back of a folded running/jumping knee.
+      sprite(art.knee, kx, ky, Math.atan2(x - f.x, f.y - y) - .055, !i);
       sprite(art.boot, f.x, f.y, f.tilt, !i);
     }
     function trunk() {
@@ -440,7 +479,7 @@ const artwork = (() => {
     leg(0);
     leg(1);
     trunk();
-    const chest = -7.6 * p.breath;
+    const chest = -7.6 * p.breath - 3 * p.swing;
     sprite(art.bag, -44, -214 + chest, p.pack);
     glow(-132, -148 + chest - p.pack * 76, 72, '#ffa053', .41 + p.breath * .07);
     sprite(art.coat, 0, chest * .57);
@@ -738,7 +777,8 @@ const artwork = (() => {
   }
 
 
-  function wagon(roof, index, t) {
+  function wagon(roof, index, t, scene) {
+    if (window.noirWagon) return window.noirWagon(g, art, roof, index, t, scene);
     const { x, y, width } = roof;
     g.save();
     g.translate(x, y);
@@ -792,7 +832,12 @@ const artwork = (() => {
     }
     if (w.gap <= 26) glow(left + 13, 520, 30, mint, .36);
     const cabinetX = right + 166;
-    detail(art.machinery, 228, 340, 78, 94, cabinetX, 328, 68, 82);
+    g.save();
+    g.translate(cabinetX, 328);
+    // Trace the actual brake, excluding the sky and handrail in the painting.
+    g.clip(new Path2D('M1 82 V73 H2 V62 H5 V47 H9 V37 Q10 21 24 20 H35 L42 24 L52 11 L51 9 L56 2 Q60 0 64 6 L65 8 L59 15 L57 14 L45 29 L47 34 V47 H51 V62 H52 V74 H57 V82 Z'));
+    detail(art.machinery, 228, 340, 78, 94, 0, 0, 68, 82);
+    g.restore();
     glow(cabinetX + 35, 360, 30, w.gap <= 26 ? mint : amber, .45);
     if (w.mode !== 'brake') return;
     const center = w.x + 62;
@@ -916,7 +961,7 @@ const artwork = (() => {
     if ((track.final ?? !track.span) && w.camera > 2200) tower(w, track, t);
     for (const [index, roof] of track.roofs.entries()) {
       if (roof.x + roof.width < w.camera - 1 || roof.x > w.camera + 1281) continue;
-      if ((roof.kind || (index < 4 ? 'wagon' : 'walkway')) === 'wagon' && roof.width >= 254) wagon(roof, index, t);
+      if ((roof.kind || (index < 4 ? 'wagon' : 'walkway')) === 'wagon' && roof.width >= 254) wagon(roof, index, t, track);
       else deck(roof, w.zone || 0, roof.kind === 'lift');
     }
     if ((track.coupler ?? !track.span) && w.camera < 1710) couplers(w, track);

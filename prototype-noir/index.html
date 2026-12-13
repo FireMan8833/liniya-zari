@@ -11,22 +11,25 @@
   <title>Линия Зари · Последнее окно — новый прототип</title>
   <link rel="preload" as="image" href="intro/cover.jpg">
   <link rel="preload" as="font" href="fonts/Oswald.ttf" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="style.css?v=noir-r1">
-  <script defer src="sound.js?v=noir-r1"></script>
-  <script defer src="art.js?v=noir-r1"></script>
-  <script defer src="intro-data.js?v=noir-r1"></script>
-  <script defer src="cinematic.js?v=noir-r1"></script>
-  <script defer src="film-player.js?v=noir-r1"></script>
-  <script defer src="voice/lines.js?v=noir-r1"></script>
-  <script defer src="game.js?v=noir-r1"></script>
-  <script defer src="screen-controls.js?v=noir-r1"></script>
+  <link rel="stylesheet" href="style.css?v=noir-r2">
+  <link rel="stylesheet" href="dialogue.css?v=noir-r2">
+  <script defer src="sound.js?v=noir-r2"></script>
+  <script defer src="wagon.js?v=noir-r2"></script>
+  <script defer src="art.js?v=noir-r2"></script>
+  <script defer src="intro-data.js?v=noir-r2"></script>
+  <script defer src="cinematic.js?v=noir-r2"></script>
+  <script defer src="film-player.js?v=noir-r2"></script>
+  <script defer src="voice/lines.js?v=noir-r2"></script>
+  <script defer src="game.js?v=noir-r2"></script>
+  <script defer src="screen-controls.js?v=noir-r2"></script>
+  <script defer src="dialogue.js?v=noir-r2"></script>
 </head>
 <body>
   <audio id="dialogue-track" preload="auto" hidden></audio>
   <audio id="intro-score" preload="none" hidden></audio>
   <main id="stage" aria-label="Линия Зари. Глава I. Последнее окно">
     <canvas width="1600" height="900" aria-hidden="true"></canvas>
-    <video id="film-cut" preload="none" playsinline src="intro/prologue.mp4" hidden></video>
+    <video id="film-cut" preload="none" playsinline src="intro/prologue.mp4?v=noir-r2" hidden></video>
     <audio id="film-bed" preload="none" src="intro/prologue-score.m4a" hidden></audio>
     <div id="loading" role="status">Загружаем Орсо…</div>
     <section id="home" hidden aria-label="Главное меню">
@@ -91,12 +94,7 @@
       <div class="book">
         <h2 id="book-title">Путевой журнал</h2>
         <div class="label">Маршрут Орсо</div>
-        <ol id="route">
-          <li>Догнать отцепившийся вагон</li>
-          <li>Затормозить и замкнуть сцепку</li>
-          <li>Перелететь к стрелочной башне</li>
-          <li>Опустить противовес</li>
-        </ol>
+        <ol id="route"></ol>
         <p id="journalNote"></p>
         <button class="back" data-action="resume">К игре <kbd>Tab</kbd></button>
       </div>
@@ -105,7 +103,7 @@
       <div class="panel">
         <div class="label">Глава I пройдена</div>
         <h2>Последнее окно</h2>
-        <p>Ночная ветка приняла весь Орсо. Приказ Гильдии остался в памяти сигнального поста: город исключён из Кольца. За последним окном уже светает. Следующую дорогу им придётся проложить самим.</p>
+        <p id="game-end-note">Орсо прошёл по ночной ветке. Но в журнале найден приказ: город исключили из Кольца ещё до аварии. За последним окном светает. Теперь Ирме надо выяснить, кто подписал приказ.</p>
         <nav class="choices">
           <button data-action="repeat">Сыграть ещё раз</button>
           <button data-action="menu">В главное меню</button>

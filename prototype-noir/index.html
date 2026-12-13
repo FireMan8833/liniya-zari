@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090b10">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <meta name="description" content="Мрачный 2D-платформер. Проведи город Орсо по ночной ветке, пока его не догнала заря.">
+  <meta property="og:title" content="Линия Зари · Последнее окно">
+  <meta property="og:image" content="https://fireman8833.github.io/liniya-zari/prototype-noir/intro/cover.jpg">
+  <title>Линия Зари · Последнее окно — новый прототип</title>
+  <link rel="preload" as="image" href="intro/cover.jpg">
+  <link rel="preload" as="font" href="fonts/Oswald.ttf" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css?v=noir-r1">
+  <script defer src="sound.js?v=noir-r1"></script>
+  <script defer src="art.js?v=noir-r1"></script>
+  <script defer src="intro-data.js?v=noir-r1"></script>
+  <script defer src="cinematic.js?v=noir-r1"></script>
+  <script defer src="film-player.js?v=noir-r1"></script>
+  <script defer src="voice/lines.js?v=noir-r1"></script>
+  <script defer src="game.js?v=noir-r1"></script>
+  <script defer src="screen-controls.js?v=noir-r1"></script>
+</head>
+<body>
+  <audio id="dialogue-track" preload="auto" hidden></audio>
+  <audio id="intro-score" preload="none" hidden></audio>
+  <main id="stage" aria-label="Линия Зари. Глава I. Последнее окно">
+    <canvas width="1600" height="900" aria-hidden="true"></canvas>
+    <video id="film-cut" preload="none" playsinline src="intro/prologue.mp4" hidden></video>
+    <audio id="film-bed" preload="none" src="intro/prologue-score.m4a" hidden></audio>
+    <div id="loading" role="status">Загружаем Орсо…</div>
+    <section id="home" hidden aria-label="Главное меню">
+      <header class="masthead">
+        <p class="kicker">Хальда · Орсо</p>
+        <h1 class="logo">Линия <span>Зари</span></h1>
+        <div class="chapter">Глава I <i aria-hidden="true"></i> Последнее окно</div>
+      </header>
+      <nav class="choices" aria-label="Начать игру">
+        <button data-action="continue" hidden>Продолжить</button>
+        <button data-action="new">Новая игра</button>
+        <button data-action="settings">Настройки</button>
+      </nav>
+      <div class="foot"><kbd>↑</kbd><kbd>↓</kbd> Выбор <kbd>Enter</kbd> Начать</div>
+      <button class="tool sound" data-action="mute"></button>
+    </section>
+
+    <section id="cinema" hidden aria-label="Заставка">
+      <span class="loading-cut" role="status">Загружаем пролог…</span>
+      <button class="tool skip" data-action="skip">Пропустить <kbd>Enter</kbd></button>
+    </section>
+    <section id="hud" hidden aria-label="Уровень">
+      <div class="objective"><i></i><strong id="goal" aria-live="polite"></strong></div>
+      <div class="tools">
+        <button data-action="journal" class="tool">Журнал <kbd>Tab</kbd></button>
+        <button data-action="pause" class="tool">Пауза <kbd>Esc</kbd></button>
+      </div>
+      <div id="prompt" class="prompt" role="status"></div>
+      <div class="touch touch-walk" aria-label="Движение"><button data-touch="ArrowLeft" aria-label="Налево">←</button><button data-touch="ArrowRight" aria-label="Направо">→</button><button data-touch="ShiftLeft" aria-label="Бег">Бег</button></div>
+      <div class="touch touch-act" aria-label="Действия"><button data-touch="ArrowDown" aria-label="Тормоз">↓</button><button data-touch="Space" aria-label="Прыжок">↑</button><button data-touch="KeyE" aria-label="Действие">E</button></div>
+    </section>
+    <div id="subtitle" aria-live="polite" hidden>
+      <span id="speaker"></span><span id="dialogue"></span>
+    </div>
+
+    <section class="shade" id="pause" hidden aria-label="Пауза">
+      <div class="panel">
+        <div class="label">Орсо · Последнее окно</div>
+        <h2>Пауза</h2>
+        <nav class="choices">
+          <button data-action="resume">Продолжить</button>
+          <button data-action="retry">К контрольной точке</button>
+          <button data-action="settings">Настройки</button>
+          <button data-action="menu">В главное меню</button>
+        </nav>
+      </div>
+    </section>
+    <section class="shade" id="settings" hidden aria-labelledby="settings-title">
+      <div class="panel">
+        <h2 id="settings-title">Настройки</h2>
+        <label>Громкость <input type="range" min="0" max="100" step="5" id="volume">
+          <output for="volume" id="percent"></output>
+        </label>
+        <label>Звук <input type="checkbox" id="sound"></label>
+        <label>Озвучка <input type="checkbox" id="voice" checked></label>
+        <label>Субтитры <input type="checkbox" id="subs"></label>
+        <label>Меньше движения и эффектов <input type="checkbox" id="reduced"></label>
+        <button class="back" data-action="back">Назад <kbd>Esc</kbd></button>
+      </div>
+    </section>
+    <section id="journal" hidden aria-labelledby="book-title">
+      <div class="book">
+        <h2 id="book-title">Путевой журнал</h2>
+        <div class="label">Маршрут Орсо</div>
+        <ol id="route">
+          <li>Догнать отцепившийся вагон</li>
+          <li>Затормозить и замкнуть сцепку</li>
+          <li>Перелететь к стрелочной башне</li>
+          <li>Опустить противовес</li>
+        </ol>
+        <p id="journalNote"></p>
+        <button class="back" data-action="resume">К игре <kbd>Tab</kbd></button>
+      </div>
+    </section>
+    <section id="finish" hidden aria-label="Конец главы">
+      <div class="panel">
+        <div class="label">Глава I пройдена</div>
+        <h2>Последнее окно</h2>
+        <p>Ночная ветка приняла весь Орсо. Приказ Гильдии остался в памяти сигнального поста: город исключён из Кольца. За последним окном уже светает. Следующую дорогу им придётся проложить самим.</p>
+        <nav class="choices">
+          <button data-action="repeat">Сыграть ещё раз</button>
+          <button data-action="menu">В главное меню</button>
+        </nav>
+      </div>
+    </section>
+    <div id="storageWarning" hidden role="status">Хранилище недоступно. Прогресс сохранится до закрытия страницы.</div>
+  </main>
+</body>
+</html>

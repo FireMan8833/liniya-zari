@@ -1,0 +1,951 @@
+'use strict';
+
+// World coordinates are in a 1280 × 720 frame. Use the paintings as image atlases.
+const artwork = (() => {
+  const canvas = document.querySelector('canvas');
+  const g = canvas.getContext('2d', { alpha: false });
+  g.scale(canvas.width / 1280, canvas.height / 720);
+  const art = {};
+  const names = ['menu', 'horizon', 'cutscene', 'level', 'gameplay', 'interface',
+    'city', 'hero', 'fault', 'sky1', 'sky3', 'bg_cold', 'tex2'];
+  const ready = Promise.all(names.map(async name => {
+    const image = new Image();
+    image.src = (['city', 'hero', 'fault'].includes(name) ? 'intro/' : 'art/') + name + '.jpg';
+    await image.decode();
+    art[name] = image;
+  })).then(prepare);
+  const tau = Math.PI * 2;
+  const amber = '#f1b878', mint = '#a8dec8';
+
+  function rect(x, y, width, height, color) {
+    g.fillStyle = color;
+    g.fillRect(x, y, width, height);
+  }
+
+  function disc(x, y, radius, color) {
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(x, y, radius, 0, tau);
+    g.fill();
+  }
+
+  function line(x, y, u, v, color, width) {
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(u, v);
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.stroke();
+  }
+
+  function glow(x, y, size, color, opacity) {
+    const light = g.createRadialGradient(x, y, 0, x, y, size);
+    light.addColorStop(0, color);
+    light.addColorStop(1, color + '00');
+    g.save();
+    g.globalAlpha *= opacity;
+    g.globalCompositeOperation = 'lighter';
+    rect(x - size, y - size, size * 2, size * 2, light);
+    g.restore();
+  }
+
+  // Crop coordinates for the two wide railway paintings use a 1090px reference width.
+  function detail(image, sx, sy, sw, sh, x, y, width, height) {
+    const ratio = image.width / 1090;
+    g.drawImage(image, sx * ratio, sy * ratio, sw * ratio, sh * ratio, x, y, width, height);
+  }
+
+  function surface(width, height) {
+    const layer = document.createElement('canvas');
+    layer.width = width;
+    layer.height = height;
+    return layer;
+  }
+
+  function maskMenu() {
+    // Replace both the atlas title and its sample buttons, not the character/train.
+    const layer = surface(1280, 720);
+    const ctx = layer.getContext('2d');
+    ctx.drawImage(art.menu, 0, 0, art.menu.width * .024, art.menu.height, 0, 0, 562, 720);
+    ctx.fillStyle = 'rgba(5, 15, 32, .33)';
+    ctx.fillRect(0, 0, 562, 720);
+    ctx.globalCompositeOperation = 'destination-in';
+    const fade = ctx.createLinearGradient(448, 0, 562, 0);
+    fade.addColorStop(0, '#000');
+    fade.addColorStop(1, 'transparent');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, 1280, 720);
+    art.veil = layer;
+  }
+
+  // Bind the model sheet from the *original* prologue, not the smaller UI sketch.
+  // Pivots are in native model-sheet pixels. Prepare the far limbs once: a live
+  // canvas filter on each joint is very costly on integrated graphics.
+  function rigPart(x, y, width, height, pivotX, pivotY, path, paint) {
+    const near = surface(width, height), c = near.getContext('2d');
+    c.save();
+    c.translate(-x, -y);
+    c.clip(new Path2D(path));
+    c.drawImage(art.hero, 0, 0, 1600, 873);
+    if (paint) paint(c);
+    c.restore();
+    const far = surface(width, height), d = far.getContext('2d');
+    d.drawImage(near, 0, 0);
+    d.globalCompositeOperation = 'source-atop';
+    d.fillStyle = 'rgba(9,20,32,.43)';
+    d.fillRect(0, 0, width, height);
+    return { near, far, ox: x - pivotX, oy: y - pivotY };
+  }
+
+  function grade(source, filter, tint) {
+    const out = surface(source.width, source.height);
+    const c = out.getContext('2d');
+    c.filter = filter;
+    c.drawImage(source, 0, 0);
+    c.filter = 'none';
+    c.fillStyle = tint;
+    c.fillRect(0, 0, out.width, out.height);
+    return out;
+  }
+
+  function prepare() {
+    maskMenu();
+    const part = rigPart;
+    art.face = part(651, 47, 130, 140, 708, 153,
+      'M670 108 Q662 90 680 71 Q689 50 724 52 Q748 49 755 63 L762 61 773 83 768 92 765 108 775 128 767 134 768 142 762 149 762 158 Q760 165 743 161 L735 177 683 156 666 145 Q645 139 662 114 Z');
+    art.bag = part(556, 153, 125, 235, 662, 212,
+      'M587 205 Q589 167 610 168 Q645 152 660 182 L674 345 Q668 375 642 376 L606 374 Q588 370 584 352 L569 345 559 327 561 227 576 219 579 205 Z');
+    art.coat = part(644, 137, 148, 330, 706, 426,
+      'M656 338 L651 198 671 174 670 143 Q700 141 756 182 L750 202 Q771 224 783 259 Q788 283 776 309 L779 362 771 438 746 459 655 452 649 408 662 363 Z',
+      c => {
+        // Bring the front view's quilt and belt beneath the socket: the side
+        // view has a sleeve baked over this area and would otherwise grow an arm.
+        c.save();
+        c.clip(new Path2D('M651 199 L705 194 747 221 751 328 771 428 769 453 663 454 Z'));
+        c.drawImage(art.hero, 265, 191, 109, 264, 652, 193, 124, 267);
+        c.restore();
+        c.fillStyle = 'rgba(29,25,26,.17)';
+        c.fillRect(645, 192, 132, 268);
+      });
+    art.upperLeg = part(644, 365, 131, 247, 706, 426,
+      'M651 398 Q682 374 743 390 L759 443 767 502 762 566 Q764 601 727 607 L687 604 673 588 665 487 Q644 468 651 398 Z',
+      c => {
+        c.drawImage(art.hero, 674, 466, 55, 62, 713, 399, 58, 97);
+        c.drawImage(art.hero, 700, 491, 70, 53, 697, 457, 79, 41);
+      });
+    art.lowerLeg = part(646, 537, 130, 275, 717, 587,
+      'M670 565 Q702 538 763 559 L756 609 744 658 737 682 727 695 724 775 Q708 792 668 782 L661 718 Q655 702 663 694 L651 676 657 631 673 601 Z');
+    art.boot = part(650, 735, 152, 109, 694, 777,
+      'M664 751 Q690 763 724 745 L726 768 757 786 Q783 789 784 812 L796 827 777 822 781 838 756 829 746 838 726 829 715 834 693 816 689 832 681 821 660 818 664 787 Z');
+    art.bicep = part(654, 183, 96, 188, 704, 224,
+      'M665 223 Q684 170 727 200 Q745 217 739 253 L736 321 743 345 Q727 372 674 356 L663 292 660 253 Z');
+    art.cuff = part(657, 303, 132, 158, 704, 331,
+      'M671 329 Q703 301 732 313 L747 359 768 425 771 441 727 455 690 395 Z');
+    art.hand = part(722, 420, 73, 82, 746, 442,
+      'M723 445 L765 425 781 473 774 490 754 489 Q728 493 728 475 Z');
+    art.tool = part(1191, 645, 321, 177, 1372, 732,
+      'M1203 778 Q1207 739 1250 736 L1280 735 1320 715 1345 735 1382 701 1417 681 1479 652 Q1505 646 1499 681 L1420 719 1412 743 1390 760 1342 775 1328 766 1290 787 Q1262 825 1218 805 L1256 786 1242 758 Z');
+    art.rails = grade(art.level, 'saturate(.58) brightness(.77) contrast(1.13)', '#08243619');
+    art.machinery = grade(art.gameplay, 'saturate(.63) brightness(.77) contrast(1.1)', '#08182315');
+    art.city = grade(art.city, 'saturate(.63) brightness(.82) blur(1.4px)', '#0d192735');
+    art.fault = grade(art.fault, 'saturate(.62) brightness(.77) blur(1.2px)', '#10213016');
+    art.sky1 = grade(art.sky1, 'saturate(.53) brightness(.72) blur(1px)', '#12202d25');
+    art.sky3 = grade(art.sky3, 'saturate(.58) brightness(.86) blur(.8px)', '#071d2b0d');
+    art.horizon = grade(art.horizon, 'saturate(.56) brightness(.84)', '#0f223216');
+    art.bg_cold = grade(art.bg_cold, 'saturate(.54) brightness(.76)', '#05192e11');
+    art.tex2 = grade(art.tex2, 'saturate(.58) brightness(.62)', '#12212b42');
+  }
+
+
+  function flecks(t, amount = 27) {
+    for (let i = 1; i <= amount; i++) {
+      const x = 1280 - (t * (20 + i % 7 * 17) + i * 173) % 1310;
+      const y = (i * 113 + Math.cos(i + t * .9) * 26) % 720;
+      disc(x, y, i % 4 === 0 ? 1.65 : 1, '#ffc584aa');
+    }
+  }
+
+  function smoke(x, y, t, size = 1) {
+    for (let i = 0; i < 11; i++) {
+      const v = fract(i / 11 + t * .34);
+      const puff = (6 + v * 28) * size;
+      const cx = x - (v * 94 + Math.sin(i * 43) * 6) * size;
+      const cy = y - (v * 48 + Math.sin(i * 32) * v * 11) * size;
+      const cloud = g.createRadialGradient(cx, cy, 0, cx, cy, puff);
+      cloud.addColorStop(0, 'rgba(253,220,187,' + (.36 * (1 - v)) + ')');
+      cloud.addColorStop(1, 'rgba(255,230,221,0)');
+      rect(cx - puff, cy - puff, puff * 2, puff * 2, cloud);
+    }
+  }
+
+  function home(t) {
+    g.drawImage(art.menu, 0, 0, 1280, 720);
+    g.drawImage(art.veil, 0, 0);
+    glow(1198, 224, 64, amber, .24 + .04 * Math.sin(t * 4));
+    glow(852, 373, 38, amber, .34);
+    if (t) {
+      smoke(662, 289, t, 1.13);
+      flecks(t, 16);
+    }
+  }
+
+  function film(shot, t, reduced) {
+    const progress = reduced ? .24 : t / shot.duration;
+    const [x, y, width] = shot.from.map((n, i) => n + (shot.to[i] - n) * progress);
+    g.drawImage(art[shot.image], x, y, width, width * 9 / 16, 0, 0, 1280, 720);
+    if (!reduced) {
+      if (shot.image === 'menu') smoke((865 - x) * 1280 / width, (379 - y) * 1280 / width, t, 1.6);
+      flecks(t);
+    }
+    const edge = Math.min(1, t * 3, (shot.duration - t) * 3);
+    rect(0, 0, 1280, 720, 'rgba(4,11,21,' + (1 - edge) + ')');
+    rect(0, 0, 1280, 55, '#070e18');
+    rect(0, 665, 1280, 55, '#070e18');
+  }
+
+  const S = .177; // 136 px from tread to goggles
+  const sat = n => Math.max(0, Math.min(1, n));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const smooth = n => { n = sat(n); return n * n * (3 - 2 * n); };
+  const fract = x => x - Math.floor(x);
+  const approach = (a, b, rate, dt) => mix(a, b, 1 - Math.exp(-rate * dt));
+  let actor;
+  function sprite(part, x, y, angle = 0, back = false) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(angle);
+    g.drawImage(back ? part.far : part.near, part.ox, part.oy);
+    g.restore();
+  }
+
+  function bone(part, x, y, endX, endY, nativeX, nativeY, back) {
+    const dx = endX - x, dy = endY - y;
+    g.save();
+    g.translate(x, y);
+    g.rotate(Math.atan2(dy, dx));
+    g.scale(Math.hypot(dx, dy) / Math.hypot(nativeX, nativeY), 1);
+    g.rotate(-Math.atan2(nativeY, nativeX));
+    g.drawImage(back ? part.far : part.near, part.ox, part.oy);
+    g.restore();
+  }
+
+  function joint(x, y, fx, fy, upper, lower, bend) {
+    // At full reach, share a small extension across both bones instead of
+    // dislocating the wrist or knee. Keep the elbow pointing back at rest.
+    const dx = fx - x, dy = fy - y;
+    const r = Math.max(.001, Math.hypot(dx, dy));
+    const stretch = Math.max(1, r / (upper + lower - 1));
+    upper *= stretch;
+    lower *= stretch;
+    const d = Math.max(Math.abs(upper - lower) + 1, r);
+    const along = (upper * upper + d * d - lower * lower) / (2 * d);
+    const normal = bend * Math.sqrt(Math.max(0, upper * upper - along * along));
+    return [x + (dx * along - dy * normal) / r, y + (dy * along + dx * normal) / r];
+  }
+
+  function stride(phase, running, cycle) {
+    // Constant world speed under the supporting foot. Passing foot describes a
+    // Hermite return arc with the very same velocity at toe-off and heel strike.
+    const support = mix(.585, .40, running);
+    const stride = cycle * support / S;
+    if (phase <= support) {
+      const along = phase / support;
+      const tilt = -.19 * (1 - smooth(along / .21)) + (.35 + running * .17) * smooth((along - .73) / .27);
+      return { x: stride * (.5 - along), lift: 0, tilt, planted: true };
+    }
+    const u = (phase - support) / (1 - support);
+    const vel = -cycle * (1 - support) / S;
+    const up = Math.sin(Math.PI * u);
+    const roll = mix(.35 + running * .17, -.19, smooth(u))
+      + Math.sin(u * tau) * (.22 + running * .15);
+    return {
+      x: stride * (smooth(u) - .5) + vel * u * (1 - u) * (1 - 2 * u),
+      lift: up * up * (65 + 71 * running) * (1.25 - .5 * u),
+      tilt: roll, planted: false
+    };
+  }
+
+  function posture(w, reduced) {
+    const hanging = ['swing', 'weight', 'crossing'].includes(w.mode);
+    const grounded = w.floor >= 0 && !hanging && w.mode !== 'fall';
+    const speed = Math.abs(w.vx || 0);
+    const moving = grounded && w.mode === 'run' && speed > 12;
+    const work = w.mode === 'work' || (w.workTime > 0 && !moving && grounded);
+    const brake = w.mode === 'brake' && w.braking;
+    const face = hanging ? 1 : (speed > 65 && moving ? Math.sign(w.vx) : w.face || 1);
+    const dist = (w.step || 0) * 29;
+    const time = w.time || 0;
+    if (!actor || actor.world !== w || time < actor.t || Math.abs(actor.x - w.x) > 160 || actor.zone !== w.zone) {
+      actor = { world: w, t: time, zone: w.zone, x: w.x, speed, dist, phase: .035,
+        face, grounded, hanging, vy: 0, lastTurn: -10, launch: -10, landed: -10, force: 0,
+        idle: 0, blend: moving ? 1 : 0, rush: smooth((speed - 202) / 103),
+        handle: Number(work), brake: Number(brake), acc: 0, pack: 0, air: grounded ? 0 : 1 };
+    }
+    const a = actor, dt = Math.min(.09, time - a.t);
+    if (a.face !== face && !hanging) a.lastTurn = time;
+    if (a.grounded && !grounded && !hanging) a.launch = time;
+    if (!a.grounded && grounded && !a.hanging) {
+      a.landed = time;
+      a.force = sat((a.vy + 80) / 760);
+      a.phase = .035;
+    }
+    a.acc = approach(a.acc, Math.max(-1, Math.min(1, (speed - a.speed) / Math.max(1, 2000 * dt))), 15, dt);
+    a.rush = approach(a.rush, smooth((speed - 202) / 105), 17, dt);
+    a.blend = approach(a.blend, moving ? smooth(speed / 115) : 0, moving ? 27 : 21, dt);
+    a.handle = approach(a.handle, work ? 1 : 0, work ? 13 : 11, dt);
+    a.brake = approach(a.brake, brake ? 1 : 0, 15, dt);
+    a.air = approach(a.air, grounded ? 0 : 1, grounded ? 28 : 23, dt);
+    a.idle = grounded && !moving && !work && !brake ? a.idle + dt : 0;
+    const cycle = mix(109, 158, a.rush);
+    if (grounded && dist > a.dist) a.phase += Math.min(48, dist - a.dist) / cycle;
+    else if (a.idle > .25) a.phase = .025;
+    const rise = sat(-(w.vy || 0) / 705), drop = sat((w.vy || 0) / 700);
+    const land = Math.max(a.force * Math.sin(Math.PI * sat((time - a.landed) / .23)), .34 * (w.landImpact || 0));
+    const shunt = Math.sin(Math.PI * sat((time - a.lastTurn) / .17));
+    const exert = Math.max(a.handle, a.brake);
+    const clock = reduced ? 0 : time;
+    const breath = Math.sin(2.07 * clock) * .76 + Math.sin(4.14 * clock - .7) * .24;
+    const settle = reduced ? 0 : smooth((a.idle - .3) / .8);
+    const weight = settle * Math.sin(clock * .95);
+    const look = settle * Math.pow(.5 + .5 * Math.sin(clock * .87 - .7), 5);
+    // Irma briefly checks the pressure gauge on her cuff, then looks back up.
+    const gaugeTime = (a.idle + 1.2) % 8.6;
+    const gauge = settle * smooth((gaugeTime - 4.1) / .56) * (1 - smooth((gaugeTime - 5.26) / .72));
+    const kind = w.work?.s?.kind;
+    const isValve = kind === 'heat' || kind === 'tune';
+    const workBeat = isValve ? Math.sin((w.work.point || 0) * .08) :
+      kind === 'lever' ? 1 - 2 * w.work.progress :
+      kind === 'switch' ? .4 * (w.work.cursor - 2) : Math.sin(clock * 6.4);
+    const heel = a.blend * (1 - a.air) * (1 - exert);
+    const down = .5 + .5 * Math.cos((a.phase - a.rush * .105) * tau * 2);
+    const padding = Math.max(land, shunt * .57) * (1 - a.air);
+    const bounce = heel * (down * (34 + a.rush * 18) + a.rush * 6);
+    let hipY = -402 + 4 * heel + bounce + 57 * padding + 83 * a.handle + 74 * a.brake + weight * 3;
+    let hipX = -2 + weight * 13 + heel * 4 - exert * 30 - padding * 16;
+    let lean = .008 + heel * (.086 + a.rush * .19) - weight * .023
+      + a.acc * .095 + padding * .21 + a.handle * (.48 + workBeat * .056) + a.brake * .26;
+    let tilt = -lean * .64 + .14 * a.handle + look * -.13 + .039 * weight + padding * .12 + .31 * gauge;
+    let turn = 0;
+    let feet, hands;
+    const travel = sat(speed / 325);
+    const breathing = breath * (1 - heel * .8 - exert * .1);
+    if (hanging) {
+      const swing = w.mode === 'swing';
+      const load = swing ? 0 : smooth((w.weight || 0) * 3.2);
+      const drag = swing ? Math.max(-1, Math.min(1, (w.omega || 0) / 2.4)) : 0;
+      turn = swing ? -w.angle * .69 : .04 * Math.sin(clock * 3);
+      hipX = swing ? -7 - drag * 48 : 25 + load * 12;
+      hipY = swing ? 415 : 405 + 52 * load;
+      lean = swing ? .04 + .14 * drag : -.12;
+      tilt = -.18 + .025 * breath;
+      feet = [
+        { x: hipX - 115 - 100 * drag, y: hipY + 205, tilt: .83 },
+        { x: hipX + 78 - 94 * drag, y: hipY + 306 - load * 41, tilt: .49 }
+      ];
+      hands = [[-18, 54], [0, 0]];
+    } else {
+      hipY = mix(hipY, -362 + rise * 35, a.air);
+      hipX = mix(hipX, 15, a.air);
+      lean = mix(lean, .025 + travel * .17 - drop * .135, a.air);
+      tilt = mix(tilt, -.09 * rise + .22 * drop, a.air);
+      const tuck = 1 - drop;
+      feet = [-1, 1].map(side => {
+        const f = stride(fract(a.phase + (side < 0 ? .5 : 0)), a.rush, cycle);
+        const angle = mix(f.tilt * heel, mix(side > 0 ? .04 : .83, .20, drop), a.air);
+        const roll = Math.max(0, Math.sin(angle) * 82, -Math.sin(angle) * 29);
+        const home = side * (53 + 39 * exert) - 16;
+        const x = mix(home, f.x, heel);
+        const h = side > 0 ? 20 + 142 * tuck : 6 + 85 * tuck * (1 - rise);
+        const flyX = mix(side > 0 ? 128 : -162, side > 0 ? 78 : -58, drop) * (.72 + travel * .28);
+        return { x: mix(x, flyX, a.air), y: -48 - roll - mix(f.lift * heel, h, a.air),
+          tilt: angle, planted: grounded && (f.planted || heel < .22) };
+      });
+      hands = [-1, 1].map(side => {
+        const counter = -Math.cos((a.phase + (side < 0 ? .5 : 0)) * tau - .25);
+        const sweep = heel * counter;
+        const readGauge = gauge * (side > 0 ? 1 : .44);
+        let x = 26 + side * 19 + sweep * (101 + 59 * a.rush) + weight * 10;
+        let y = 247 - heel * (49 + a.rush * 70) - sweep * 38 + 4 * breathing;
+        x = mix(x, 147, readGauge);
+        y = mix(y, 27, readGauge);
+        x = mix(x, 145 + side * 23 + workBeat * 34, a.handle);
+        y = mix(y, (kind === 'lever' ? 43 : 154) - side * 9 + workBeat * 21, a.handle);
+        x = mix(x, 164 + side * 26, a.brake);
+        y = mix(y, 146 + side * 16, a.brake);
+        return [mix(x, 43 + side * (119 - 156 * rise), a.air), mix(y, 89 - side * 70 + drop * 74, a.air)];
+      });
+    }
+    // A leather case has inertia; don't make it a rigid extension of the shoulder.
+    a.pack = approach(a.pack, -.23 * padding + .08 * (rise - drop) + .048 * heel * Math.sin(a.phase * 2 * tau - .4), 16, dt);
+    w.footPhase = a.phase;
+    Object.assign(a, { t: time, x: w.x, dist, face, speed, grounded, hanging, vy: w.vy || 0 });
+    return { hanging, grounded, face, feet, hipX, hipY, lean, tilt, turn, hands, pack: a.pack, pad: padding,
+      work: a.handle, workBeat, tool: isValve || kind === 'switch', breath: breathing, idle: settle, lift: heel * Math.sin(a.phase * tau) };
+  }
+
+  function irma(w, reduced) {
+    const p = posture(w, reduced);
+    g.save();
+    if (p.grounded) {
+      g.fillStyle = '#090e18a0';
+      g.beginPath();
+      g.ellipse(w.x, w.y + 2, 29 + p.pad * 9, 3.3, 0, 0, tau);
+      g.fill();
+      for (const foot of p.feet) if (foot.planted) {
+        g.fillStyle = '#030811bb';
+        g.beginPath();
+        g.ellipse(w.x + (foot.x + 23) * S * p.face, w.y, 13, 2.1, 0, 0, tau);
+        g.fill();
+      }
+    }
+    g.translate(w.x, w.y - (p.hanging ? 111 : 0));
+    g.rotate(p.turn);
+    g.scale(S * p.face, S);
+
+    function leg(i) {
+      const f = p.feet[i], x = p.hipX + (i ? 10 : -10), y = p.hipY;
+      const [kx, ky] = joint(x, y, f.x, f.y, 164, 194, -1);
+      bone(art.upperLeg, x, y, kx, ky, 11, 161, !i);
+      bone(art.lowerLeg, kx, ky, f.x, f.y, -23, 190, !i);
+      sprite(art.boot, f.x, f.y, f.tilt, !i);
+    }
+    function trunk() {
+      g.translate(p.hipX, p.hipY);
+      g.rotate(p.lean);
+    }
+    function arm(i) {
+      const [fx, fy] = p.hands[i], side = i ? 1 : -1;
+      const x = -2 + side * 12 - side * 12 * p.lift, y = -201 + 3 * side - p.breath * 5;
+      const dx = fx - p.hipX, dy = fy - p.hipY;
+      const hx = p.hanging ? dx * Math.cos(p.lean) + dy * Math.sin(p.lean) : x + fx;
+      const hy = p.hanging ? dy * Math.cos(p.lean) - dx * Math.sin(p.lean) : y + fy;
+      const [ex, ey] = joint(x, y, hx, hy, 126, 130, p.hanging ? (i ? -1 : 1) : 1);
+      bone(art.bicep, x, y, ex, ey, 0, 107, !i);
+      bone(art.cuff, ex, ey, hx, hy, 42, 111, !i);
+      const angle = Math.atan2(hy - ey, hx - ex) - 1.22;
+      if (i && p.tool && p.work > .44) {
+        g.save();
+        g.translate(hx + 12, hy + 21);
+        const sz = .72 * smooth((p.work - .44) / .56);
+        g.scale(sz, sz);
+        sprite(art.tool, 0, 0, -.26 + .43 * p.workBeat);
+        g.restore();
+      }
+      sprite(art.hand, hx, hy, angle, !i);
+    }
+    g.save();
+    trunk();
+    arm(0);
+    g.restore();
+    leg(0);
+    leg(1);
+    trunk();
+    const chest = -7.6 * p.breath;
+    sprite(art.bag, -44, -214 + chest, p.pack);
+    glow(-132, -148 + chest - p.pack * 76, 72, '#ffa053', .41 + p.breath * .07);
+    sprite(art.coat, 0, chest * .57);
+    g.save();
+    g.translate(2, -273 + chest);
+    g.rotate(p.tilt);
+    sprite(art.face, 0, 0);
+    // Glints on the bent brass goggles and the occasional blink.
+    line(37, -81, 49, -85, '#f8ebcd9f', 3.7);
+    if (!reduced && fract(w.time * .283 + .38) < .032) line(39, -43, 52, -44, '#986d52', 6);
+    if (!reduced && p.idle > .4 && (w.zone === 1 || w.zone === 5 || w.zone === 6)) {
+      const f = fract(w.time * .33);
+      if (f < .7) {
+        const strength = Math.sin(f / .7 * Math.PI) * p.idle;
+        for (let n = 0; n < 3; n++) glow(64 + f * 173 - n * 13, -17 - f * 81 + n * 8,
+          11 + f * 59 + 5 * n, '#c2daee', strength * .13);
+      }
+    }
+    g.restore();
+    arm(1);
+    g.restore();
+  }
+
+
+  function bridgeSupports(x, y, width, height, color) {
+    for (let i = 0; i < width; i += 125) {
+      const px = x + i;
+      rect(px, y, 12, height, color);
+      line(px, y, px + 115, y + 95, color, 7);
+      line(px + 115, y, px, y + 95, color, 7);
+      rect(px - 4, y + 95, 132, 9, color);
+    }
+  }
+
+  // Backdrops are paintings from Линия Зари's own opening and world atlas.
+  // High-frequency machinery sits on slower near layers to separate it from play.
+  const districts = [
+    { sky: 'city',    lens: 1.15, wash: '#1025333a', haze: '#96b5c3', y: .44 },
+    { sky: 'sky3',    lens: 1.18, wash: '#09243623', haze: '#91b5ca', y: .63 },
+    { sky: 'city',    lens: 1.65, wash: '#09151c86', haze: '#b7a08a', y: .18 },
+    { sky: 'horizon', lens: 1.29, wash: '#09213330', haze: '#a6b0bd', y: .63 },
+    { sky: 'sky1',    lens: 1.12, wash: '#392a3036', haze: '#dda475', y: .59 },
+    { sky: 'bg_cold', lens: 1.25, wash: '#0a263226', haze: '#a0b7c8', y: .95 },
+    { sky: 'fault',   lens: 1.18, wash: '#0d19264b', haze: '#a98575', y: .28 }
+  ];
+  function beam(x, y, height, size = 1) {
+    g.save();
+    g.translate(x, y);
+    g.scale(size, 1);
+    rect(-26, 0, 52, height, '#0f171c');
+    rect(-22, 0, 44, height, '#273239');
+    rect(-15, 0, 30, height, '#16232b');
+    rect(-25, 0, 2, height, '#b59770');
+    for (let h = 2; h < height; h += 154) {
+      rect(-29, h, 58, 24, '#0f161c');
+      rect(-27, h + 1, 54, 18, '#2c393f');
+      for (let dx = -20; dx <= 21; dx += 20) {
+        disc(dx, h + 11, 3.1, '#101e25');
+        disc(dx, h + 10, 1.7, '#84705a');
+      }
+    }
+    g.restore();
+  }
+
+  function hangingLight(x, y, t) {
+    g.save();
+    g.translate(x, 0);
+    g.rotate(Math.sin(t * 1.09 + x * .02) * .007);
+    line(0, 0, 0, y, '#152026', 3);
+    g.save();
+    g.translate(0, y);
+    g.clip(new Path2D('M-3 -5 H3 V2 L13 13 10 16 8 33 4 38 -4 38 -8 33 -10 16 -13 13 -3 2 Z'));
+    detail(art.machinery, 298, 248, 28, 44, -15, -6, 30, 47);
+    g.restore();
+    glow(0, y + 23, 71, '#eca964', .30 + Math.sin(t * 3 + x) * .032);
+    disc(0, y + 24, 4, '#ffd798');
+    g.restore();
+  }
+
+  function pipes(x, y, w, size) {
+    const grad = g.createLinearGradient(0, y, 0, y + size);
+    grad.addColorStop(0, '#111920');
+    grad.addColorStop(.12, '#7b6d59');
+    grad.addColorStop(.33, '#433936');
+    grad.addColorStop(.8, '#201f22');
+    grad.addColorStop(1, '#0a1016');
+    rect(x, y, w, size, grad);
+    for (let k = 48; k < w; k += 142) {
+      rect(x + k, y - 3, 11, size + 6, '#121e28');
+      rect(x + k + 1, y - 2, 8, size + 4, grad);
+      line(x + k + 1, y, x + k + 1, y + size, '#817466', 1);
+    }
+  }
+
+  function scenery(w, track, t) {
+    const zone = w.zone || 0, district = districts[zone] || districts[0];
+    const distance = sat(w.camera / Math.max(1, (track.span || 4810) - 1280));
+    const source = art[district.sky];
+    const width = Math.max(1280, 720 * source.width / source.height) * district.lens;
+    const h = width * source.height / source.width;
+    const x = -(width - 1280) * (.08 + .84 * distance);
+    g.drawImage(source, x, -(h - 720) * district.y, width, h);
+    rect(0, 0, 1280, 720, district.wash);
+    const cold = zone === 1 || zone === 5;
+    const indoors = zone === 2;
+    const copper = zone === 4 || zone === 6;
+    if (zone === 0) {
+      // Lamps follow their painted windows; the town has its own moving breath.
+      const yy = -(h - 720) * district.y;
+      for (const [px, py, radius] of [[307,454,71],[451,454,34],[1001,469,59],[1368,420,89],[1512,318,33]]) {
+        const lx = x + px * width / 1600, ly = yy + py * h / 873;
+        if (lx > -radius && lx < 1280 + radius) {
+          glow(lx, ly, radius, '#e99a46', .19 + Math.sin(t * 2.2 + px) * .023);
+        }
+      }
+      if (t) {
+        smoke(x + .22 * width, yy + .355 * h, t * .58, 1.48);
+        smoke(x + .725 * width, yy + .239 * h, t * .71, 1.06);
+      }
+    }
+    if (zone === 4 || zone === 5) {
+      // The city has a second railway. Its slowly passing windows are *not*
+      // play surfaces, so they sit low, behind a bank of smoke.
+      const offset = (w.camera * .28 + t * (zone === 4 ? 61 : 17)) % 1090;
+      const railY = zone === 4 ? 375 : 407;
+      g.save();
+      g.globalAlpha = zone === 4 ? .58 : .65;
+      for (let n = -1; n < 3; n++) {
+        const a = 1090 * n - offset;
+        if (a > 1290 || a + 1090 < 0) continue;
+        bridgeSupports(a, railY + 10, 1090, 475, '#11212c');
+        detail(art.machinery, 13, 191, 613, 33, a, railY, 1091, 26);
+        if (zone !== 5) {
+          for (let car = 0; car < 6; car++) {
+            const px = a + 181 * car;
+            const carH = [77,104,69,87,62,81][car];
+            g.save();
+            g.translate(px, railY);
+            g.scale(1, carH / 104);
+            // Vary the carriage silhouette so light can slip between the roofs.
+            g.clip(new Path2D('M0 0 L0 -53 9 -55 9 -76 24 -76 24 -87 43 -93 48 -100 82 -101 88 -91 124 -91 130 -83 166 -83 166 -59 178 -58 178 -20 183 -18 183 0 Z'));
+            if (car % 2) { g.translate(181, 0); g.scale(-1, 1); }
+            detail(art.machinery, 2, 51, 206, 138, 0, -104, 181, 104);
+            g.restore();
+            if (car % 3 === 1) {
+              rect(px + 77, railY - carH - 12, 8, 15, '#1a1b22');
+              if (t) smoke(px + 81, railY - carH - 12, t + car, .86);
+            }
+          }
+        } else {
+          for (let k = 0; k < 5; k++) {
+            const sx = a + k * 218;
+            line(sx, railY, sx, railY - 117, '#0f1822', 6);
+            rect(sx - 3, railY - 109, 51, 3, '#202d3a');
+            line(sx, railY - 87, sx + 44, railY - 109, '#141d27', 3);
+            rect(sx + 24, railY - 116, 10, 17, '#17202a');
+            disc(sx + 29, railY - 111, 3.1, '#eca16c');
+            glow(sx + 29, railY - 111, 19, '#ea9c61', .44);
+          }
+        }
+      }
+      g.restore();
+    }
+
+    if (indoors) {
+      // Under the boiler district. The relief and rails come from the original sheets.
+      const offset = (w.camera * .5) % 493;
+      for (let k = -1; k < 4; k++) {
+        const a = k * 493 - offset;
+        if (a > 1280 || a + 493 < 0) continue;
+        g.drawImage(art.tex2, a, -96, 494, 300);
+        g.drawImage(art.tex2, a, 204, 494, 300);
+        g.drawImage(art.tex2, a, 504, 494, 300);
+        rect(a, 0, 494, 720, '#09172176');
+        pipes(a, 172, 494, 37);
+        pipes(a, 217, 494, 17);
+        pipes(a, 424, 494, 43);
+        detail(art.machinery, 336, 230, 26, 370, a + 206, -49, 48, 698);
+        if (t) smoke(a + 187, 206, t + k, 1.1);
+      }
+    }
+
+    if (zone === 3 || zone === 1 || indoors) {
+      const tile = indoors ? 495 : 721;
+      const offset = (w.camera * .52) % tile;
+      g.save();
+      g.globalAlpha = indoors ? .94 : .59;
+      for (let k = -1; k < 4; k++) {
+        const a = k * tile - offset;
+        if (a > 1340 || a + tile < -60) continue;
+        if (zone === 1) {
+          line(a, 650, a, 108, '#152632', 13);
+          line(a - 32, 109, a + 173, 109, '#172832', 13);
+          line(a, 218, a + 169, 109, '#172832', 6);
+          line(a - 22, 111, a + 21, 54, '#172832', 4);
+          line(a + 21, 54, a + 160, 111, '#172832', 3);
+          line(a + 141, 113, a + 141, 232, '#1b2933', 2);
+          rect(a + 138, 225, 7, 9, '#1b2933');
+          disc(a + 21, 54, 3, '#ffba7b');
+        } else {
+          const girder = indoors ? 89 : 49;
+          g.save();
+          g.translate(a, girder);
+          line(0, 224, 172, 0, '#0b161f', 17);
+          line(tile, 224, tile - 172, 0, '#0b161f', 17);
+          line(0, 207, 165, 0, '#755a43', 2);
+          line(tile, 207, tile - 165, 0, '#755a43', 2);
+          beam(0, -girder, 720, indoors ? 1.03 : .76);
+          detail(art.machinery, 9, 195, 624, 42, -3, -34, tile + 5, 47);
+          g.restore();
+          hangingLight(a + 119, girder + 56 + (indoors ? 31 : 0), t);
+        }
+      }
+      g.restore();
+    }
+    const mist = g.createLinearGradient(0, 120, 0, 720);
+    mist.addColorStop(0, '#15253300');
+    mist.addColorStop(.43, district.haze + (indoors ? '16' : '26'));
+    mist.addColorStop(.75, '#1423339e');
+    mist.addColorStop(1, '#05111df5');
+    rect(0, 120, 1280, 600, mist);
+    // Parallax cables at different depths help read speed without a strobing foreground.
+    g.save();
+    g.globalAlpha = indoors ? .68 : .51;
+    const period = indoors ? 495 : 682;
+    for (let a = -((w.camera * .67) % period); a < 1280; a += period) {
+      const y = zone === 3 || indoors ? 0 : (zone === 5 ? 102 : 52);
+      if (zone !== 3 && !indoors) {
+        line(a, y - 17, a, y + 638, '#0a1720', 5);
+        line(a - 32, y, a + 36, y, '#0a1720', 5);
+        line(a - 18, y, a, y + 27, '#131d22', 4);
+      }
+      for (let k = 0; k < 3; k++) {
+        g.beginPath();
+        g.moveTo(a, y + k * 4);
+        g.quadraticCurveTo(a + period * .48, y + 67 + k * 37, a + period, y + k * 4);
+        g.strokeStyle = '#081521';
+        g.lineWidth = k === 1 ? 2.4 : 1.1;
+        g.stroke();
+      }
+    }
+    g.restore();
+    const rim = g.createLinearGradient(0, 0, 0, 274);
+    rim.addColorStop(0, '#06111cc9');
+    rim.addColorStop(1, '#06111c00');
+    rect(0, 0, 1280, 274, rim);
+    if (t && (cold || copper)) {
+      for (let k = 0; k < (cold ? 74 : 32); k++) {
+        const u = 44 + (k * .63 % 1) * 112;
+        const x = 1320 - (k * 229 + w.camera * .76 + t * u) % 1380;
+        const y = (k * 139 + t * (cold ? 32 : -19) + Math.sin(k + t * .9) * 14 + 108000) % 720;
+        line(x, y, x + u * .04, y + (cold ? -2.35 : 1.2), cold ? '#cce0ed70' : '#ffb67070', 1.15);
+      }
+    }
+  }
+
+  function deck(roof, zone, lift) {
+    const { x, y, width } = roof;
+    // Focus comes from edges and detail, not oversaturation. The rail is behind Irma.
+    g.save();
+    g.beginPath(); g.rect(x, y - 95, width, 455); g.clip();
+    if (!lift) {
+      for (let a = 24; a < width - 18; a += 216) {
+        beam(x + a, y + 16, 368, .52);
+        line(x + a, y + 105, x + a + 98, y + 12, '#0f1b24', 10);
+        line(x + a, y + 104, x + a - 98, y + 13, '#121a20', 10);
+      }
+    }
+    for (let a = x + 7; a < x + width - 8; a += 103) {
+      line(a, y - 43, a, y - 4, '#1c2123', 5);
+      line(a + 1, y - 42, a + 1, y - 3, '#685646', 1.5);
+    }
+    for (const h of [42, 23]) {
+      line(x + 5, y - h, x + width - 7, y - h, '#171b22', 5);
+      line(x + 5, y - h - 1.5, x + width - 7, y - h - 1.5, '#846044', 1.6);
+    }
+    for (let dx = 0; dx < width; dx += 245) {
+      detail(art.machinery, 41, 195, 224, 41, x + dx, y - 1, 246, 40);
+      if (!lift && zone === 2) pipes(x + dx, y + 47, 246, 19);
+    }
+    if (lift) {
+      rect(x, y + 12, width, 5, '#171b1f');
+      rect(x, y + 17, width, 3, '#a58056');
+      for (const lx of [x + 13, x + width - 14]) {
+        disc(lx, y + 17, 7, '#151c22'); disc(lx, y + 17, 4, amber);
+        glow(lx, y + 17, 24, amber, .4);
+      }
+    }
+    g.restore();
+    line(x, y, x + width, y, zone === 1 ? '#c9e6ef' : '#d6bb90', 2.5);
+    const count = lift || (roof.gap || 0) > 40 ? 0 : Math.min(4, Math.floor(width / 30));
+    for (let i = 0; i < count; i++) {
+      line(x + width - 21 * count + 20 * i, y + 18, x + width - 21 * count + 20 * i + 12, y + 5, '#d28c54', 7);
+    }
+  }
+
+
+  function wagon(roof, index, t) {
+    const { x, y, width } = roof;
+    g.save();
+    g.translate(x, y);
+    if (index % 2) {
+      g.translate(width, 0);
+      g.scale(-1, 1);
+    }
+    // Painted end panels meet at a real door frame, with an uninterrupted walkable roof.
+    const join = Math.round(width * .49);
+    detail(art.rails, 686, 300, 393, 311, 0, 0, join + 1, 310);
+    detail(art.rails, 3, 299, 383, 313, join, 0, width - join, 310);
+    rect(join - 7, 13, 14, 300, '#36272b');
+    rect(join - 6, 14, 3, 300, '#966249');
+    for (let y = 19; y < 315; y += 23) disc(join + 1, y, 2.25, '#bf876a');
+    line(0, 0, width, 0, '#dfc094', 2.4);
+    // Vents sit behind the landing plane, never across the jump silhouette.
+    if (width > 460 && index % 3 === 1) {
+      const railX = width * .49;
+      for (const pos of [0, 37, 76]) {
+        line(railX + pos, -30, railX + pos, -1, '#1a262c', 5);
+        line(railX + pos + 1, -30, railX + pos + 1, -2, '#998266', 1.4);
+      }
+      for (const off of [15,30]) {
+        line(railX - 2, -off, railX + 78, -off, '#1a262c', 4);
+        line(railX - 2, -off - 1, railX + 78, -off - 1, '#967d60', 1);
+      }
+    }
+    if (index === 0 || index === 3) {
+      g.save();
+      g.clip(new Path2D('M99 0 L99 -43 104 -45 104 -77 98 -79 100 -84 115 -93 114 -99 129 -99 129 -93 147 -82 147 -78 140 -76 140 -46 146 -44 146 0 Z'));
+      detail(art.rails, 35, 167, 60, 129, 98, -103, 49, 103);
+      g.restore();
+      if (t) smoke(122, -98, t, .85);
+    }
+    for (const position of [.33, .72, .9]) glow(width * position, 158, 74, amber, .12 + .02 * Math.cos(t * 3));
+    g.restore();
+  }
+
+  function couplers(w, track) {
+    const left = track.hitch, right = track.roofs[2].x;
+    const half = Math.min(14, w.gap / 2);
+    for (const [edge, direction] of [[left, 1], [right, -1]]) {
+      g.save();
+      g.translate(edge, 523);
+      g.scale(direction, 1);
+      rect(-31, -16, 32 + half, 32, '#170f1a');
+      rect(-29, -12, half + 28, 14, '#805443');
+      rect(half - 8, -23, 9, 46, '#c59b67');
+      line(half - 5, -16, half - 5, 15, w.mode === 'brake' ? amber : mint, 4);
+      g.restore();
+    }
+    if (w.gap <= 26) glow(left + 13, 520, 30, mint, .36);
+    const cabinetX = right + 166;
+    detail(art.machinery, 228, 340, 78, 94, cabinetX, 328, 68, 82);
+    glow(cabinetX + 35, 360, 30, w.gap <= 26 ? mint : amber, .45);
+    if (w.mode !== 'brake') return;
+    const center = w.x + 62;
+    const start = center - 205;
+    const scale = 410 / track.brakeStart;
+    const zone = start + (track.brakeStart - track.brakeMax) * scale;
+    const width = (track.brakeMax - track.brakeMin) * scale;
+    const pointer = start + (track.brakeStart - w.gap) * scale;
+    rect(start - 16, 136, 442, 76, '#0b1524ef');
+    rect(start, 178, 410, 13, '#5f5146');
+    rect(zone, 176, width, 17, mint);
+    for (let i = 0; i < 7; i++) line(zone + 5 + i * 18, 191, zone + 13 + i * 18, 178, '#215653', 3);
+    g.fillStyle = mint;
+    g.font = 'bold 16px Segoe UI, sans-serif';
+    g.textAlign = 'center';
+    g.fillText('ОТПУСТИ', zone + width / 2, 165);
+    line(pointer, 166, pointer, 201, '#fff1cc', 5);
+    disc(pointer, 170, 7, '#fff1cc');
+  }
+
+  function ring(w, track, t) {
+    const { x, y } = track.pivot;
+    const left = x - 329, right = x + 309;
+    for (const px of [left, right]) {
+      detail(art.rails, 309, 67, 25, 209, px - 14, 57, 28, 373);
+      detail(art.rails, 300, 268, 46, 25, px - 25, 404, 50, 26);
+      const sign = px === left ? 1 : -1;
+      line(px, 153, px + 92 * sign, 45, '#251e26', 13);
+      line(px, 152, px + 92 * sign, 44, '#a86543', 3);
+    }
+    detail(art.rails, 301, 48, 520, 22, left - 14, 34, right - left + 28, 25);
+    detail(art.rails, 526, 35, 67, 97, x - 37, 14, 74, 88);
+    g.save();
+    g.translate(x, y);
+    g.rotate(w.mode === 'swing' ? -w.angle * .55 : Math.sin(t * 2) * .075);
+    for (const [color, width] of [['#462216', 13], ['#e39b49', 9], ['#ffebb4', 3]]) {
+      g.strokeStyle = color;
+      g.lineWidth = width;
+      g.beginPath();
+      g.arc(0, 0, 28, 0, tau);
+      g.stroke();
+    }
+    line(-18, 20, -58, 63 + 5 * Math.sin(t * 4), '#ba3525', 9);
+    line(-15, 21, -39, 68, '#852425', 6);
+    g.restore();
+    glow(x, y, 70, w.mode === 'swing' ? mint : amber, .26);
+    if (w.mode === 'swing') {
+      line(x, y + 25, w.x, w.y - 111, '#2b1921', 8);
+      line(x, y + 25, w.x, w.y - 111, '#ffdfa2', 3);
+    }
+  }
+
+  function locomotive(x, y, t, size) {
+    g.save();
+    g.translate(x, y);
+    g.scale(size, size);
+    // Clip the cab, stack, cowcatcher and wheels, so the engine can cross the hinged span.
+    g.save();
+    g.clip(new Path2D('M-308 -195 L-259 -195 L-256 -160 L-158 -154 L-145 -129 L-103 -133 L-101 -159 L-73 -158 L-67 -121 L-37 -120 L-30 -133 L-16 -132 L-12 -112 L-20 -105 L-1 -10 L-33 -10 L-51 0 L-127 0 L-171 -7 L-226 0 L-308 -4 Z'));
+    detail(art.machinery, 241, 0, 308, 195, -308, -195, 308, 195);
+    g.restore();
+    if (t) smoke(-87, -156, t * 1.5, 1.6);
+    glow(-24, -118, 45, amber, .53);
+    for (let i = 0; i < 4; i++) {
+      const carX = -311 - (i + 1) * 281;
+      detail(art.machinery, 0, 46, 234, 147, carX, -157, 280, 156);
+      glow(carX + 135, -77, 55, amber, .2);
+      if (i === 3) {
+        detail(art.rails, 81, 408, 127, 124, carX + 76, -139, 110, 109);
+        glow(carX + 134, -84, 66, amber, .29);
+      }
+    }
+    g.restore();
+  }
+
+  function tower(w, track, t) {
+    const pivot = 4355, height = 212;
+    // Upper track and moving span are in the same coordinate system as the rope.
+    detail(art.machinery, 20, 191, 675, 53, 3565, height, 802, 57);
+    for (const x of [3650, 4035, 4265]) {
+      detail(art.machinery, 338, 234, 18, 347, x, height + 31, 25, 500);
+    }
+    detail(art.machinery, 648, 189, 87, 107, pivot - 50, height - 10, 95, 112);
+    g.save();
+    g.translate(pivot, height);
+    g.rotate(-.255 * (1 - w.weight));
+    detail(art.machinery, 723, 191, 302, 61, 0, 0, 451, 72);
+    line(0, 1, 451, 1, '#ffdb9c', 4);
+    g.restore();
+    rect(pivot + 448, height, 110, 500, '#201b24');
+    const signal = w.weight === 1 ? mint : '#ff6936';
+    const pole = pivot - 96;
+    line(pole, height, pole, height - 90, '#2d1e22', 12);
+    disc(pole, height - 88, 22, '#301e1a');
+    disc(pole, height - 88, 16, '#b37142');
+    disc(pole, height - 88, 12, signal);
+    glow(pole, height - 88, 65, signal, .53);
+    const rope = track.rope;
+    const bottom = 389 + w.weight * 138;
+    line(rope, height + 36, rope, bottom + 16, '#24151d', 11);
+    line(rope, height + 36, rope, bottom + 16, '#e8b570', 6);
+    for (let j = bottom; j > height + 42; j -= 10) line(rope - 3, j, rope + 3, j - 6, '#875433', 3);
+    detail(art.machinery, 389, 448, 97, 108, rope - 51, bottom, 102, 115);
+    line(rope - 59, 281, rope - 59, 652, '#363337', 6);
+    line(rope + 59, 281, rope + 59, 652, '#363337', 6);
+    glow(rope, bottom + 87, 37, mint, .24);
+    if (w.mode === 'weight') {
+      rect(rope + 80, 375, 13, 142, '#172036');
+      rect(rope + 82, 377, 9, 138 * w.weight, mint);
+    }
+    if (w.mode === 'crossing') {
+      locomotive(3530 + w.crossing * 331, height, t, .93);
+    }
+  }
+
+  function level(w, track, reduced) {
+    const t = reduced ? 0 : w.time;
+    g.save();
+    scenery(w, track, t);
+    g.translate(-w.camera, 0);
+    if ((track.final ?? !track.span) && w.camera > 2200) tower(w, track, t);
+    for (const [index, roof] of track.roofs.entries()) {
+      if (roof.x + roof.width < w.camera - 1 || roof.x > w.camera + 1281) continue;
+      if ((roof.kind || (index < 4 ? 'wagon' : 'walkway')) === 'wagon' && roof.width >= 254) wagon(roof, index, t);
+      else deck(roof, w.zone || 0, roof.kind === 'lift');
+    }
+    if ((track.coupler ?? !track.span) && w.camera < 1710) couplers(w, track);
+    if ((track.showRing ?? !track.span) && track.pivot &&
+        w.camera + 1280 > track.pivot.x - 365 && w.camera < track.pivot.x + 341) ring(w, track, t);
+    g.save();
+    track.paint?.(g, w, track, t);
+    g.restore();
+    // A soft warm pool at knee height silhouettes the dark boots against the girders.
+    glow(w.x, w.y - 61, 93, '#ffb478', w.zone === 2 ? .145 : .089);
+    irma(w, reduced);
+    g.restore();
+    if (!reduced && (w.zone === 0 || w.zone === 2 || w.zone === 3)) flecks(t, 11);
+    const gradient = g.createLinearGradient(0, 568, 0, 720);
+    gradient.addColorStop(0, '#050c1900');
+    gradient.addColorStop(1, '#050c19ce');
+    rect(0, 568, 1280, 152, gradient);
+    const shade = g.createLinearGradient(0, 0, 1280, 0);
+    shade.addColorStop(0, '#07101c67'); shade.addColorStop(.14, '#07101c00');
+    shade.addColorStop(.86, '#07101c00'); shade.addColorStop(1, '#07101c67');
+    rect(0, 0, 1280, 720, shade);
+    if (w.mode === 'fall') rect(0, 0, 1280, 720, 'rgba(8,13,22,' + (.76 - w.death * .65) + ')');
+    if (w.mode === 'crossing') {
+      rect(0, 0, 1280, 24, '#050b12');
+      rect(0, 696, 1280, 24, '#050b12');
+    }
+  }
+
+
+
+  return { ready, home, film, level };
+})();

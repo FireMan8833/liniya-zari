@@ -346,6 +346,7 @@ function loadDistrict(zone) {
     note.x=shelf.x+shelf.width*.53;
   }
   track.vents=part.vents.map((data,index)=>({x:point(data),floor:data[0],phase:index*.93,period:3.85+.22*(index%3)}));
+  track.inspector=window.noirInspectors?.create(zone,track.roofs);
   track.rings=track.roofs.flatMap((r,floor)=>r.gap>=430 ? [{x:r.x+r.width+r.gap*.5,y:123,floor}] : []);
   track.ring=track.rings[0] || null;
   track.showRing=!!track.ring;
@@ -521,10 +522,13 @@ function crossingStep(w,dt){
     if(p){
       if(!p.dataset.original)p.dataset.original=p.textContent;
       p.textContent=p.dataset.original;
+      const lit=window.noirInspectors?.circuits()||0;
+      if(lit===3)p.textContent='Из окна № 40 Ирме машет девочка. По бумагам в вагоне никого не было. Теперь Ирме надо выяснить, кто вычеркнул из расписания весь Орсо ещё до аварии.';
       const intro = document.createElement('span');
       intro.style.cssText='display:block;color:var(--gold);font-size:.84em;margin-top:1em';
       const seconds=Math.round(file.seconds);
       intro.textContent='В пути: '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+'   ·   Найдено записей: '+evidence()+'/6';
+      if(lit)intro.textContent+='   ·   Окно № 40: '+lit+'/3';
       p.appendChild(intro);
       const closing=window.noirLines?.r12_ep3;
       if(options.subs&&closing){
@@ -738,6 +742,7 @@ function land(w,floor){
 function runStep(w,dt){
   const direction=Number(right())-Number(left());
   w.moveInput=direction;w.jumpIntent=w.jumpBuffer>0;
+  if(track.inspector)window.noirInspectors.advance(track.inspector,w,dt);
   if(track.coupler&&!file.done.includes('coupled')){
     w.gap=154+19*Math.sin(w.time*1.22);track.roofs[2].x=track.hitch+w.gap;
   }
@@ -746,7 +751,7 @@ function runStep(w,dt){
   else {
     const onIce=w.zone===1&&w.floor>=0&&w.floor<1000&&!finishedTask(track.stations[0]);
     const accel=(w.floor<0?1620:onIce?(direction?1020:770):1990)*dt;
-    const pace=stride()?314:w.floor<0?254:186;
+    const pace=track.inspector?.drag>0 ? 93 : stride()?314:w.floor<0?254:214;
     w.vx+=clamp(direction*pace-w.vx,-accel,accel);
   }
   w.coyote=w.floor>=0 ? .13 : Math.max(0,w.coyote-dt);
@@ -850,6 +855,8 @@ function promptFor(w){
   if(w.mode==='run'){
     const s=nearestStation(w);
     if(s)return (s.kind==='lever'?'Держи E':'E')+'  ·  '+stationKinds[s.kind]+'  ·  '+s.label;
+    const inspectorHint=track.inspector&&window.noirInspectors.hint(track.inspector,w);
+    if(inspectorHint)return inspectorHint;
   }
   if(w.noticeTime>0)return w.notice;
   if(track.final&&w.x>3580)return 'С края прыгни вправо и держи E у троса';
@@ -901,7 +908,11 @@ function openJournal(){
   const task=world.work;
   const tip=task?.s.kind==='switch'?'Контакты слева направо: '+circuitHint(task.value).join(' → ')+'.':
     task?workPrompt(task):districts[current].hint;
-  text('journalNote','Записи: '+evidence()+'/6. '+tip);
+  const lit=window.noirInspectors?.circuits()||0;
+  const side=lit===3?' В окне № 40 снова горит свет.':lit||track.inspector?
+    ' Вагон № 40: '+lit+'/3.'+(track.inspector&&!track.inspector.off?
+      ' У пульта внизу нажми E, когда глаз Смотрителя между белыми метками.':''):'';
+  text('journalNote','Записи: '+evidence()+'/6. '+tip+side);
   show('journal');
 }
 
@@ -1017,6 +1028,7 @@ function paintDistrict(g,w,scene,t){
       halo(x,y-5-p*h,10+p*35,'#c7d7de',(1-p)*.64);
     }
   }
+  if(scene.inspector)window.noirInspectors.paint(g,scene.inspector,w,options.reduced,{box,bulb,halo,label,metal,line});
   for(const s of scene.stations){
     if(!visible(s.x))continue;
     const y=surfaceAt(s.floor).y;
@@ -1297,7 +1309,11 @@ addEventListener('keydown', event => {
         return;
       }
       if (code === 'Space' && world.mode === 'run') world.jumpBuffer = .15;
-      if (code === 'KeyE' && world.mode === 'run') beginWork(world,nearestStation(world));
+      if (code === 'KeyE' && world.mode === 'run') {
+        const station=nearestStation(world);
+        if(station)beginWork(world,station);
+        else if(track.inspector)window.noirInspectors.press(track.inspector,world);
+      }
     }
     return;
   }

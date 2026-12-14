@@ -257,16 +257,23 @@ const artwork = (() => {
     return { dx: toe * (1 - c) + 52 * s, height: toe * s + 52 * c };
   }
 
+  // The walk is a separate gait, not a slow sprint. At 214 px/s a cycle
+  // spans 124 px. Never move a planted foot to keep up with a time clock.
+  const walkCycle = 124;
+  const rushAt = speed => smooth((speed - 220) / 89);
+  const restPhase = front => front > 0 ? .19 : .69;
+
   function stride(phase, running, cycle) {
     // Double support in a walk, brief flight in a run. At speed the ankle
     // strikes closer to the body, while the push travels further behind it.
-    const support = mix(.57, .418, running);
+    const support = mix(.54, .418, running);
     const length = cycle * support / S;
-    const center = -17 - 20 * running;
-    const strike = mix(-.175, -.08, running), toeOff = mix(.44, .75, running);
+    const center = mix(-19, -37, running);
+    const strike = mix(-.20, -.08, running), toeOff = mix(.55, .75, running);
     if (phase <= support) {
       const along = phase / support;
-      const tilt = strike * (1 - smooth(along / .22)) + toeOff * smooth((along - .69) / .31);
+      const push = mix(.72, .69, running);
+      const tilt = strike * (1 - smooth(along / .22)) + toeOff * smooth((along - push) / (1 - push));
       return { x: center + length * (.5 - along) + tread(tilt).dx, lift: 0, tilt, planted: true };
     }
     // Cubic with the same world-space velocity on either side of contact.
@@ -274,12 +281,19 @@ const artwork = (() => {
     const u = (phase - support) / (1 - support);
     const vel = -cycle * (1 - support) / S;
     const up = Math.sin(Math.PI * u) ** 2;
-    const tilt = mix(toeOff, strike, smooth(u)) + Math.sin(u * tau) * up * (.22 + running * .35);
+    const tilt = mix(toeOff, strike, smooth(u)) + Math.sin(u * tau) * up * mix(.255, .57, running);
+    // The heel lifts first. The shin then passes under the hip, extends,
+    // and draws back before contact instead of flicking the boot forward.
+    const off = tread(toeOff).dx, land = tread(strike).dx;
+    const release = Math.sin(Math.PI * sat(u / .43)) ** 2;
+    const recover = Math.sin(Math.PI * sat((u - .65) / .35)) ** 2;
+    const walkX = mix(off, land, smooth(u)) + up * (19 - 24 * u) - 14 * recover;
+    const runX = off * (1 - smooth(u / .36)) + land * smooth((u - .75) / .25) + 39 * up;
+    const walkLift = 39 * up * (1.71 - 1.42 * u) + 9 * release + 8 * recover;
     return {
       x: center + length * (smooth(u) - .5) + vel * u * (1 - u) * (1 - 2 * u)
-        + tread(toeOff).dx * (1 - smooth(u / .36)) + tread(strike).dx * smooth((u - .75) / .25)
-        + up * (19 + running * 20),
-      lift: up * (44 + 75 * running) * (1.38 - .76 * u),
+        + mix(walkX, runX, running),
+      lift: mix(walkLift, 119 * up * (1.38 - .76 * u), running),
       tilt, planted: false
     };
   }
@@ -295,9 +309,9 @@ const artwork = (() => {
     const dist = (w.step || 0) * 29;
     const time = w.time || 0;
     if (!actor || actor.world !== w || time < actor.t || Math.abs(actor.x - w.x) > 160 || actor.zone !== w.zone) {
-      actor = { world: w, t: time, zone: w.zone, x: w.x, speed, dist, phase: .157, front: 1,
-        face, grounded, hanging, vy: 0, lastTurn: -10, launch: -10, landed: -10, force: 0,
-        idle: 0, blend: moving ? 1 : 0, rush: smooth((speed - 202) / 103),
+      actor = { world: w, t: time, zone: w.zone, x: w.x, speed, dist, phase: restPhase(1), front: 1,
+        face, grounded, hanging, vy: 0, lastTurn: -10, launch: -10, landed: -10, started: -10, force: 0,
+        idle: 0, blend: moving ? 1 : 0, rush: rushAt(speed),
         handle: Number(work), brake: Number(brake), acc: 0, pack: 0, air: grounded ? 0 : 1 };
     }
     const a = actor, dt = Math.min(.09, time - a.t);
@@ -305,7 +319,7 @@ const artwork = (() => {
       a.lastTurn = time;
       if (grounded && speed < 150) {
         a.front *= -1;
-        a.phase = Math.floor(a.phase) + (a.front > 0 ? .157 : .657);
+        a.phase = Math.floor(a.phase) + restPhase(a.front);
         a.blend *= .24;
       }
     }
@@ -317,17 +331,22 @@ const artwork = (() => {
     }
     // Finish on the leading foot rather than always swapping back to the
     // same mirrored rest pose when the player releases the direction key.
-    if (grounded && a.speed >= 118 && speed < 118) a.front = Math.cos((a.phase + .007) * tau) >= 0 ? 1 : -1;
+    if (grounded && a.speed >= 86 && speed < 86) a.front = Math.cos((a.phase - .024) * tau) >= 0 ? 1 : -1;
+    if (moving && a.speed <= 12 && a.grounded && a.blend < .04 && a.handle + a.brake < .04) {
+      a.phase = Math.floor(a.phase) + restPhase(a.front);
+      a.started = time;
+    }
     a.acc = approach(a.acc, Math.max(-1, Math.min(1, (speed - a.speed) / Math.max(1, 2000 * dt))), 14, dt);
-    a.rush = approach(a.rush, smooth((speed - 202) / 105), 17, dt);
-    a.blend = approach(a.blend, moving ? smooth(speed / 146) : 0, moving ? 23 : 19, dt);
+    a.rush = approach(a.rush, rushAt(speed), 17, dt);
+    // Keep full foot contact even when a patrol slows Irma to a careful walk.
+    a.blend = approach(a.blend, moving ? smooth(speed / 92) : 0, moving ? 25 : 14, dt);
     a.handle = approach(a.handle, work ? 1 : 0, work ? 13 : 11, dt);
     a.brake = approach(a.brake, brake ? 1 : 0, 15, dt);
     a.air = approach(a.air, grounded ? 0 : 1, grounded ? 28 : 23, dt);
     a.idle = grounded && !moving && !work && !brake ? a.idle + dt : 0;
-    const cycle = mix(103, 146, a.rush);
+    const cycle = mix(walkCycle, 146, a.rush);
     if (grounded && dist > a.dist) a.phase += Math.min(48, dist - a.dist) / cycle;
-    else if (a.idle > .25) a.phase = Math.floor(a.phase) + (a.front > 0 ? .157 : .657);
+    else if (a.idle > .25) a.phase = Math.floor(a.phase) + restPhase(a.front);
     const rise = sat(-(w.vy || 0) / 705), drop = sat((w.vy || 0) / 700);
     const land = Math.max(a.force * Math.sin(Math.PI * sat((time - a.landed) / .23)), .34 * (w.landImpact || 0));
     const shunt = Math.sin(Math.PI * sat((time - a.lastTurn) / .17));
@@ -346,15 +365,20 @@ const artwork = (() => {
       kind === 'lever' ? 1 - 2 * w.work.progress :
       kind === 'switch' ? .4 * (w.work.cursor - 2) : Math.sin(clock * 6.4);
     const heel = a.blend * (1 - a.air) * (1 - exert);
-    const beat = (a.phase - .039 - a.rush * .106) * tau * 2;
+    const walk = heel * (1 - a.rush);
+    const beat = (a.phase - mix(.026, .145, a.rush)) * tau * 2;
     const down = .5 + .5 * Math.cos(beat);
     const stop = Math.max(0, -a.acc) * (1 - exert) * (1 - a.air);
     const padding = Math.max(land, shunt * .34, stop * .36) * (1 - a.air);
-    const bounce = heel * (down * (24 + a.rush * 10) + a.rush * 8);
+    // Load the supporting knee just after heel contact, then rise over
+    // it. Keep the chest stacked over the hips even on short key taps.
+    const bounce = heel * (down * (23 + a.rush * 11) + a.rush * 8) - 7 * walk;
     let hipY = -404 + bounce + 50 * padding + 83 * a.handle + 74 * a.brake + weight * 3;
     let hipX = -2 + weight * 13 - exert * 30 - padding * 16 - stop * 17;
-    let lean = .008 + heel * (.061 + a.rush * .146 + .024 * Math.sin(beat - .78)) - weight * .023
-      + a.acc * .122 + padding * .14 + a.handle * (.48 + workBeat * .056) + a.brake * .26;
+    const sway = Math.sin(beat - .78);
+    let lean = .008 + heel * mix(-.009 + .009 * sway, .207 + .024 * sway, a.rush) - weight * .023
+      + a.acc * mix(.026, .122, a.rush) + padding * (.14 - .077 * walk)
+      + a.handle * (.48 + workBeat * .056) + a.brake * .26;
     let tilt = -lean * .64 + .14 * a.handle + look * -.13 + .039 * weight + padding * .12 + .31 * gauge;
     let turn = 0;
     let feet, hands;
@@ -380,23 +404,32 @@ const artwork = (() => {
       lean = mix(lean, .025 + travel * .17 - drop * .135, a.air);
       tilt = mix(tilt, -.09 * rise + .22 * drop, a.air);
       const tuck = 1 - drop;
+      const gather = smooth(-a.acc * 6) * (1 - exert) * (1 - a.air) * (1 - a.rush);
+      const stance = fract(a.phase) < .5 ? 1 : -1;
       feet = [-1, 1].map(side => {
         const f = stride(fract(a.phase + (side < 0 ? .5 : 0)), a.rush, cycle);
-        const angle = mix(f.tilt * heel, mix(side > 0 ? .04 : .83, .20, drop), a.air);
+        // Push from the standing boot. When braking, bring the free foot
+        // in first, then take a small settling step with the other one.
+        const push = side === a.front && moving && f.planted && a.acc >= 0
+          ? smooth((.19 - (time - a.started)) / .07) * (1 - exert) : 0;
+        const tuckFoot = side === stance ? smooth(heel * 2) : smooth(heel * 2 - 1);
+        const contact = mix(mix(heel, tuckFoot, gather), 1, push);
+        const angle = mix(f.tilt * contact, mix(side > 0 ? .04 : .83, .20, drop), a.air);
         const roll = tread(angle).height;
-        const home = side * mix(a.front * (53 + 34 * stop), 92, exert) - 16;
-        const x = mix(home, f.x, heel);
+        const home = side * mix(a.front * (53 + 34 * stop * a.rush), 92, exert) - 16;
+        const x = mix(home, f.x, contact);
+        const pickUp = gather * Math.sin(Math.PI * tuckFoot) * Math.min(20, .21 * Math.abs(f.x - home));
         const h = side > 0 ? 20 + 142 * tuck : 6 + 85 * tuck * (1 - rise);
         const flyX = mix(side > 0 ? 128 : -162, side > 0 ? 78 : -58, drop) * (.72 + travel * .28);
-        return { x: mix(x, flyX, a.air), y: -roll - mix(f.lift * heel, h, a.air),
-          tilt: angle, planted: grounded && (f.planted || heel < .22) };
+        return { x: mix(x, flyX, a.air), y: -roll - mix(f.lift * contact + pickUp, h, a.air),
+          tilt: angle, planted: grounded && pickUp < 3 && (f.planted || contact < .1) };
       });
       hands = [-1, 1].map(side => {
         // The elbow leads, the cuff trails. Two linked arcs keep the arm
         // folded in the sprint rather than driving a fist straight forward.
         const wave = (a.phase + (side < 0 ? .5 : 0)) * tau;
-        const shoulder = mix(-.13, -.15, a.rush) - Math.cos(wave + .20) * mix(.456, .77, a.rush);
-        const forearm = mix(.486, 1.374, a.rush) - Math.cos(wave - .23) * mix(.489, .958, a.rush);
+        const shoulder = mix(-.145, -.15, a.rush) - Math.cos(wave + .20) * mix(.355, .77, a.rush);
+        const forearm = mix(.365, 1.374, a.rush) - Math.cos(wave - .23) * mix(.375, .958, a.rush);
         const readGauge = gauge * (side > 0 ? 1 : .44);
         let x = mix(26 + side * 19 + weight * 10, 124 * Math.sin(shoulder) + 129 * Math.sin(forearm), heel);
         let y = mix(247 + 4 * breathing, 124 * Math.cos(shoulder) + 129 * Math.cos(forearm), heel);
@@ -415,7 +448,8 @@ const artwork = (() => {
     Object.assign(a, { t: time, x: w.x, dist, face, speed, grounded, hanging, vy: w.vy || 0 });
     return { hanging, grounded, face, feet, hipX, hipY, lean, tilt, turn, hands, pack: a.pack, pad: padding,
       work: a.handle, workBeat, tool: isValve || kind === 'switch', breath: breathing, idle: settle,
-      lift: heel * Math.cos(a.phase * tau + .16), swing: heel * Math.sin(beat - .78), pivot: shunt };
+      walk, rebound: walk * (down - .5) * 8,
+      lift: heel * Math.cos(a.phase * tau + .16), swing: heel * sway, pivot: shunt };
   }
 
   function irma(w, reduced) {
@@ -439,8 +473,11 @@ const artwork = (() => {
     g.scale(S * p.face * (1 - .058 * p.pivot), S);
 
     function leg(i) {
-      const f = p.feet[i], x = p.hipX + (i ? 1 : -1) * (8 + 7 * p.lift), y = p.hipY;
-      const [kx, ky] = joint(x, y, f.x, f.y, 164, 194, -1, 13);
+      // Opposite hips and shoulders turn through each step; the pelvis
+      // advances over the leading foot without pitching the torso.
+      const pivot = mix(8 + 7 * p.lift, 20 * p.lift, p.walk);
+      const f = p.feet[i], x = p.hipX + (i ? 1 : -1) * pivot, y = p.hipY;
+      const [kx, ky] = joint(x, y, f.x, f.y, 164, 194, -1, 13 - 5 * p.walk);
       bone(art.upperLeg, x, y, kx, ky, 11, 161, !i);
       bone(art.lowerLeg, kx, ky, f.x, f.y, -23, 190, !i);
       // The stitched pad follows the bisector rather than breaking into
@@ -454,7 +491,7 @@ const artwork = (() => {
     }
     function arm(i) {
       const [fx, fy] = p.hands[i], side = i ? 1 : -1;
-      const x = -2 + side * 12 - side * 12 * p.lift, y = -201 + 3 * side - p.breath * 5;
+      const x = -2 + side * mix(12 - 12 * p.lift, -16 * p.lift, p.walk), y = -201 + 3 * side - p.breath * 5;
       const dx = fx - p.hipX, dy = fy - p.hipY;
       const hx = p.hanging ? dx * Math.cos(p.lean) + dy * Math.sin(p.lean) : x + fx;
       const hy = p.hanging ? dy * Math.cos(p.lean) - dx * Math.sin(p.lean) : y + fy;
@@ -479,7 +516,7 @@ const artwork = (() => {
     leg(0);
     leg(1);
     trunk();
-    const chest = -7.6 * p.breath - 3 * p.swing;
+    const chest = -7.6 * p.breath - 3 * p.swing - p.rebound;
     sprite(art.bag, -44, -214 + chest, p.pack);
     glow(-132, -148 + chest - p.pack * 76, 72, '#ffa053', .41 + p.breath * .07);
     sprite(art.coat, 0, chest * .57);
@@ -908,6 +945,7 @@ const artwork = (() => {
       if (i === 3) {
         detail(art.rails, 81, 408, 127, 124, carX + 76, -139, 110, 109);
         glow(carX + 134, -84, 66, amber, .29);
+        window.noirInspectors?.litWindow(g, carX + 131, -84, t);
       }
     }
     g.restore();
